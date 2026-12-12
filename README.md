@@ -23,7 +23,8 @@ flowchart LR
 Full design: [docs/architecture.md](docs/architecture.md) · Fixing failures:
 [docs/runbook.md](docs/runbook.md) · Columns and sources:
 [docs/data_dictionary.md](docs/data_dictionary.md) · Dashboard build sheet:
-[docs/looker_studio.md](docs/looker_studio.md)
+[docs/looker_studio.md](docs/looker_studio.md) · Original plan (Chinese):
+[docs/development_plan.md](docs/development_plan.md)
 
 ## Example output (2026-11, from `outputs/report_2026-11.md`)
 
