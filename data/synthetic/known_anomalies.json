@@ -1,0 +1,60 @@
+{
+  "seed": 20261130,
+  "report_month": "2026-11",
+  "months": [
+    "2025-12",
+    "2026-01",
+    "2026-02",
+    "2026-03",
+    "2026-04",
+    "2026-05",
+    "2026-06",
+    "2026-07",
+    "2026-08",
+    "2026-09",
+    "2026-10",
+    "2026-11"
+  ],
+  "anomalies": [
+    {
+      "id": "A1_ai_training_spike",
+      "kind": "over_budget",
+      "department": "AI",
+      "month": "2026-11",
+      "description": "Vertex AI training and GPU compute in project ml-training-prod ran at ~2.2x the usual level for the whole month (large model retraining).",
+      "day": null
+    },
+    {
+      "id": "A2_data_storage_growth",
+      "kind": "over_budget",
+      "department": "Data",
+      "month": "2026-11",
+      "description": "Storage-category spend for Data (S3/Blob/GCS/BigQuery storage) stepped up ~2.6x from 1 Nov (retention policy change).",
+      "day": null
+    },
+    {
+      "id": "A3_engineering_db_decommission",
+      "kind": "under_budget",
+      "department": "Engineering",
+      "month": "2026-11",
+      "description": "Engineering database spend (mainly Cloud SQL in web-platform-prod) dropped ~90% after a legacy cluster was decommissioned (favorable variance).",
+      "day": null
+    },
+    {
+      "id": "A4_untagged_campaign_project",
+      "kind": "unallocated",
+      "department": "Unallocated",
+      "month": "2026-11",
+      "description": "A new GCP project promo-campaign-2026 with no labels started spending in Nov, pushing unallocated cost above the 5% threshold.",
+      "day": null
+    },
+    {
+      "id": "A5_it_runaway_job",
+      "kind": "daily_spike",
+      "department": "IT",
+      "month": "2026-11",
+      "description": "A runaway IT batch job on 2026-11-17 cost ~$9k in a single day.",
+      "day": "2026-11-17"
+    }
+  ]
+}

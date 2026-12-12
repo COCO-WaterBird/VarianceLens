@@ -1,0 +1,27 @@
+# Rules skipped when running focus-validator 1.0.0 against our FOCUS export.
+#
+# Each one is a problem in the validator, not in the data (checked 2026-12-12
+# by running the validator on the FinOps Foundation's own FOCUS 1.0 sample,
+# which fails the same rules):
+#
+# - The validator still uses pre-GA column names. FOCUS 1.0 GA renamed
+#   Provider -> ProviderName, Publisher -> PublisherName,
+#   InvoiceIssuer -> InvoiceIssuerName, ResourceID -> ResourceId and
+#   ChargeType -> ChargeCategory. Our export (and the official sample) use the
+#   GA names, so the *_Required checks for the old names cannot pass.
+# - SkuPriceId_Nullable references the pre-GA column ChargeType and fails with
+#   KeyError("ChargeType").
+#
+# Note: BillingCurrency_IsCurrencyCode is NOT skipped. It reads
+# "focus_validator/utils/currency_codes.csv" relative to the working directory,
+# so scripts/run_focus_validator.py runs the validator from its site-packages
+# directory, where that path resolves.
+#
+# Every other FOCUS 1.0 rule still runs. Remove an entry as soon as a newer
+# validator release fixes it.
+overrides:
+  - Provider_Required
+  - Publisher_Required
+  - InvoiceIssuer_Required
+  - ResourceID_Required
+  - SkuPriceId_Nullable

@@ -1,0 +1,7 @@
+# Isolated environment for the FinOps Foundation FOCUS validator.
+# focus-validator 1.0.0 pins pandas 2 / numpy 1.26 (conflicts with the main
+# environment) and breaks with newer multimethod / SQLAlchemy releases, so it
+# runs in its own venv with these pins (verified working 2026-12-12).
+focus-validator==1.0.0
+multimethod==1.10
+sqlalchemy<2.0

@@ -1,0 +1,33 @@
+# When is a variance worth a finance leader's attention?
+#
+# A department-month is flagged when BOTH the percentage and the dollar
+# condition hold: 10% over a $300 budget is noise, $500 over a $900k budget is
+# noise, 10% and $500 together is a conversation.
+version: 2
+
+budget_variance:
+  over_budget:            # actual above budget (unfavorable)
+    min_pct: 10.0
+    min_amount: 500
+  under_budget:           # actual well below budget (favorable, but may mean
+    min_pct: 15.0         # a stalled project or a budget that is too high)
+    min_amount: 500
+
+month_over_month:         # big swing vs. last month even if still inside budget
+  min_pct: 25.0
+  min_amount: 1000
+
+unallocated:              # tagging hygiene
+  max_pct_of_total: 5.0
+
+daily_anomaly:            # single-day spikes inside the month
+  min_z_score: 4.0        # vs. the department's trailing 28-day mean/stddev
+  min_amount: 1000        # excess over the trailing mean, in USD
+
+# How many service-level drivers to pass to the LLM per flagged department.
+drivers_per_department: 3
+
+# verify.py: an LLM number counts as correct if it is within this relative
+# tolerance of a number in the SQL result.
+verification:
+  relative_tolerance: 0.005

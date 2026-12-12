@@ -1,0 +1,91 @@
+# Allocation rules: map every cost line to exactly one department.
+#
+# Modeled on Cloudability "Business Mappings": an ordered list of rules, the
+# first rule whose conditions all match wins. allocate.py compiles this file
+# into a single SQL CASE expression, so the numbers are still computed in SQL.
+#
+# Condition operators: equals, in, regex, is_null (true/false).
+# Condition fields:    provider, sub_account_id, sub_account_name, service_name,
+#                      service_category, charge_category, region_id,
+#                      tag.<normalized key from tag_keys below>
+#
+# Bump `version` whenever a rule changes: it is stamped on every allocated row
+# so a report can always be traced back to the rule set that produced it.
+version: 4
+
+# Normalized tag columns extracted in staging. Real-world tag keys are messy
+# (the FOCUS sample has both "org" and " org", "env" and "environment"), so each
+# normalized key lists the raw variants to coalesce, in priority order.
+tag_keys:
+  business_unit: ["business_unit", "BusinessUnit", "business-unit"]
+  application: ["application", "app"]
+  environment: ["environment", "env"]
+  cost_department: ["Cost department", "cost_department"]
+  cost_center: ["CostCenter", "cost_center"]
+  org: ["org", " org"]
+
+departments:
+  - AI
+  - Architecture
+  - Data
+  - Design
+  - Engineering
+  - Finance
+  - IT
+  - Marketing
+  - Procurement
+  - SRE
+
+rules:
+  # 1. Platform-wide services nobody owns directly go to the shared pool.
+  - name: shared-platform-services
+    department: Shared
+    when:
+      service_category:
+        in: ["Networking", "Security", "Management and Governance", "Identity"]
+
+  # 2. Tagged by business unit. The tag value is "<Site><Department>",
+  #    e.g. "TempeAI" or "PeoriaData", so match on the suffix.
+  - {name: bu-ai,           department: AI,           when: {tag.business_unit: {regex: "AI$"}}}
+  - {name: bu-architecture, department: Architecture, when: {tag.business_unit: {regex: "Architecture$"}}}
+  - {name: bu-data,         department: Data,         when: {tag.business_unit: {regex: "Data$"}}}
+  - {name: bu-design,       department: Design,       when: {tag.business_unit: {regex: "Design$"}}}
+  - {name: bu-engineering,  department: Engineering,  when: {tag.business_unit: {regex: "Engineering$"}}}
+  - {name: bu-finance,      department: Finance,      when: {tag.business_unit: {regex: "Finance$"}}}
+  - {name: bu-it,           department: IT,           when: {tag.business_unit: {regex: "IT$"}}}
+  - {name: bu-procurement,  department: Procurement,  when: {tag.business_unit: {regex: "Procurement$"}}}
+  - {name: bu-sre,          department: SRE,          when: {tag.business_unit: {regex: "SRE$"}}}
+
+  # 3. Older tagging conventions still in use.
+  - name: cost-department-marketing
+    department: Marketing
+    when:
+      tag.cost_department: {equals: "Marketing"}
+  - name: org-trey-is-engineering
+    department: Engineering
+    when:
+      tag.org: {equals: "trey"}
+
+  # 4. Untagged spend: fall back to who owns the sub-account / project.
+  - name: subaccount-atlas-orion
+    department: Engineering
+    when:
+      sub_account_name: {equals: "Atlas Orion"}
+  - name: subaccount-horizon-eclipse
+    department: Data
+    when:
+      sub_account_name: {equals: "Horizon Eclipse"}
+  - name: subaccount-orion-zenith
+    department: SRE
+    when:
+      sub_account_name: {equals: "Orion Zenith"}
+
+# Shared costs are redistributed to departments in proportion to each
+# department's direct (non-shared, allocated) cost in the same month.
+shared_costs:
+  pool: Shared
+  method: proportional_to_direct
+
+# Anything no rule matched. It is NOT redistributed: it is reported on its own
+# line together with its share of total cost, so tagging gaps stay visible.
+unallocated_label: Unallocated

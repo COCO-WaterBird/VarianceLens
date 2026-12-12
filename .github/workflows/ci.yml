@@ -1,0 +1,60 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install
+        run: pip install -e ".[dev,llm,bigquery]"
+
+      - name: Cache FOCUS sample data
+        uses: actions/cache@v4
+        with:
+          path: data/raw
+          key: focus-sample-1.0-10000
+
+      - name: Download FOCUS sample + synthesize 12 months (fixed seed)
+        run: |
+          python scripts/download_sample.py
+          python scripts/synthesize_history.py
+
+      - name: Unit, data-quality and known-anomaly tests
+        run: pytest -q
+
+      - name: End-to-end pipeline (DuckDB, offline model, no notifications)
+        run: |
+          python -m finops_reporter.pipeline --month 2026-11 --no-notify
+          python -m finops_reporter.pipeline --month 2026-11 --skip-load --no-notify --model offline-flaky
+
+      - name: FOCUS validator (isolated environment)
+        run: |
+          python -m venv .venv-validator
+          .venv-validator/bin/pip install -q -r requirements-validator.txt
+          python scripts/export_focus_csv.py --rows 5000 --out outputs/focus_export.csv
+          .venv-validator/bin/python scripts/run_focus_validator.py outputs/focus_export.csv
+
+      - name: Upload report and run logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-outputs
+          path: |
+            outputs/
+            runs/
+          if-no-files-found: ignore

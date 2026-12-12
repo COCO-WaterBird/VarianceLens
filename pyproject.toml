@@ -1,0 +1,41 @@
+[project]
+name = "ai-finops-variance-reporter"
+version = "0.1.0"
+description = "Cloud cost allocation, budget variance and AI-written variance commentary with numeric verification (FOCUS data, BigQuery, LiteLLM)."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pandas>=2.1",
+    "pyarrow>=14",
+    "pyyaml>=6",
+    "jinja2>=3.1",
+    "duckdb>=1.0",
+    "requests>=2.31",
+]
+
+[project.optional-dependencies]
+bigquery = [
+    "google-cloud-bigquery>=3.17",
+    "db-dtypes>=1.2",
+]
+llm = [
+    "litellm>=1.40",
+]
+dev = [
+    "pytest>=8",
+    "sqlglot>=25",   # parses the BigQuery-dialect SQL in CI without GCP credentials
+]
+
+[project.scripts]
+finops-report = "finops_reporter.pipeline:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

@@ -1,0 +1,187 @@
+# Runbook
+
+Who this is for: whoever is on call for the monthly cloud cost report. Every
+failure below was reproduced on purpose (`scripts/simulate_failure.py`, or a
+pipeline flag) and the log lines are copied from those runs.
+
+## How the pipeline tells you something is wrong
+
+| Signal | Where |
+|---|---|
+| Exit code `1` (error) or `2` (data-quality block) | GitHub Actions job turns red |
+| `ALERT ...` log line | job log; `outputs/alerts.log` |
+| Slack message starting with :rotating_light: | `ALERT_SLACK_WEBHOOK_URL` channel |
+| `::error::` annotation | GitHub Actions run summary |
+| Report subject ends in "(data only)" | the report itself: AI commentary was withheld |
+
+Every run also writes `runs/run_<run_id>.json` (checks, status, token use) and
+the workflow uploads `outputs/` and `runs/` as an artifact for 90 days.
+
+Quick health check at any time:
+
+```bash
+python -m finops_reporter.pipeline --month 2026-11 --checks-only
+```
+
+---
+
+## 1. Warehouse table missing (BigQuery sandbox expiry or deletion)
+
+**Symptom** (exit code 1):
+
+```
+ERROR finops_reporter.notify: ALERT pipeline error for 2026-11: CatalogException: Catalog Error:
+Table with name focus_billing does not exist!
+Hint: a warehouse table is missing (BigQuery sandbox tables expire after 60 days).
+Rerun without --skip-load to reload it. See docs/runbook.md#1.
+```
+
+On BigQuery the message reads `NotFound: 404 Not found: Table <project>:finops_raw.focus_billing`.
+
+**Cause.** BigQuery sandbox tables expire 60 days after creation, or someone
+dropped a table. Only a run with `--skip-load` (reuse raw tables) can hit this;
+a normal run reloads everything first.
+
+**Fix.**
+1. Rerun without `--skip-load`: `python -m finops_reporter.pipeline --month 2026-11`.
+   `load.py` recreates the raw tables (WRITE_TRUNCATE) and every model is rebuilt.
+2. If the source files are missing too: `python scripts/download_sample.py && python scripts/synthesize_history.py`
+   (deterministic: same seed, same numbers).
+3. History lost with an expired table: `llm_usage` and `ai_summaries` are
+   append-only logs. Their local copy is `runs/llm_usage.jsonl` and the
+   workflow artifacts. Note the gap in CHANGELOG.md.
+
+**Prevent.** Upgrade from the sandbox to a billed project and set dataset
+default expiration to never, or keep the monthly workflow running (it reloads).
+
+Drill: `python scripts/simulate_failure.py drop-raw` then
+`python -m finops_reporter.pipeline --month 2026-11 --skip-load`.
+
+---
+
+## 2. Data-quality check failed (report NOT sent)
+
+**Symptom** (exit code 2):
+
+```
+ERROR finops_reporter.quality: [ERROR] charge_date_in_billing_period: 40 rows outside their billing period
+ERROR finops_reporter.notify: ALERT data-quality check failed for 2026-11; report NOT sent:
+charge_date_in_billing_period: 40 rows outside their billing period (expected 0 rows).
+Late-arriving or mis-dated lines; inspect stg_billing for these rows before sending.
+```
+
+**Cause.** One of the assertions in `sql/checks/` failed. Severity `error`
+blocks sending; `warn` (e.g. `budget_coverage`) does not.
+
+**Decide: fix the data, or hold the report.**
+
+1. Find the failing check in the log or `runs/run_<id>.json` -> `checks`.
+2. Look at the offending rows. For the check above:
+   ```sql
+   SELECT source_system, provider_name, sub_account_name, service_name, charge_date,
+          billing_period_start, billing_period_end, effective_cost
+   FROM finops_mart.stg_billing
+   WHERE charge_date < billing_period_start OR charge_date >= billing_period_end;
+   ```
+3. Use this table:
+
+| Check | Usual cause | Action |
+|---|---|---|
+| `raw_row_counts` | empty or missing export file | re-export / reload, then rerun |
+| `staging_key_fields_not_null` | provider changed the export schema | fix the mapping in `sql/staging/`, add a test |
+| `charge_date_in_billing_period` | late-arriving lines, wrong invoice month | wait for the export to settle; if the provider confirms, rerun |
+| `focus_conformance` | new ChargeCategory value or second currency | extend the mapping or add FX conversion before sending |
+| `allocation_reconciles_to_source` | a rules change broke the "exactly once" property | revert `config/allocation_rules.yaml`, run `pytest tests/test_allocate.py` |
+| `report_month_complete` | month not finished / export delayed | wait; the 3rd-of-month schedule normally avoids this |
+
+4. Never bypass a blocking check to "just send it": a wrong number in front
+   of the CFO costs more than a late report. Tell the report audience it is
+   delayed and why.
+
+Drill: `python scripts/simulate_failure.py bad-dates` then
+`python -m finops_reporter.pipeline --month 2026-11 --skip-load`; recover with a
+normal run (it reloads clean files).
+
+---
+
+## 3. AI commentary failed number verification (report sent as data only)
+
+**Symptom** (exit code 0, report subject ends in "(data only)"):
+
+```
+INFO  finops_reporter.verify: attempt 1 verification: FAIL (76/79 numbers matched)
+WARNING finops_reporter.verify:   F1: numbers.unallocated_cost = 23549.92 but FACTS has 21805.48
+WARNING finops_reporter.verify:   F1.explanation: '$4,750.00' does not match any number in FACTS
+INFO  finops_reporter.verify: attempt 2 verification: FAIL (76/79 numbers matched)
+ERROR finops_reporter.notify: ALERT AI commentary failed verification for 2026-11: AI commentary failed
+verification after 2 attempt(s); sending the data table only.
+```
+
+**Cause.** The model changed or invented a number. `verify.py` rejected it,
+retried once with the problems as feedback, rejected it again, and the
+pipeline fell back to the SQL table. This is the system working as designed:
+no unverified number reached the reader.
+
+**Fix.**
+1. Read both attempts: `outputs/report_<month>.json` -> `attempt_history`, and
+   the raw model outputs in `finops_raw.llm_usage.output_text` (or
+   `runs/llm_usage.jsonl`) filtered by `run_id`.
+2. Typical patterns and fixes:
+   - Rounded numbers ("about $10.7k" is accepted, "35%" for 34.7% is not):
+     tighten the instruction in `prompts/variance_summary.md`.
+   - Computed totals ("together $93,801"): add an example of what not to do.
+   - Wrong finding mapping: check that `finding_id`s are present in FACTS.
+3. Bump the prompt `version` in its front matter, add a CHANGELOG line, rerun:
+   `python -m finops_reporter.pipeline --month <month> --skip-load`.
+4. If a model keeps failing, switch `LLM_MODEL` (repository variable) to a
+   stronger one; the token and cost caps still apply.
+
+Drill: `python -m finops_reporter.pipeline --month 2026-11 --model offline-faulty`
+(always wrong) or `--model offline-flaky` (wrong once, passes on retry).
+
+---
+
+## 4. LLM token or cost cap reached (AI commentary skipped)
+
+**Symptom** (exit code 0, data-only report):
+
+```
+ERROR finops_reporter.verify: LLM budget cap reached: token cap: used 0 + next call up to 4101
+> LLM_MAX_TOKENS_PER_RUN=1000
+ERROR finops_reporter.notify: ALERT AI commentary skipped for 2026-11: LLM budget cap reached ...
+The data-only report was sent.
+```
+
+The refused call is still logged in `llm_usage` with `status = 'refused_budget'`.
+A provider-side quota error (HTTP 429 / `RateLimitError`) shows up as
+`status = 'error'` and ends in the same data-only fallback.
+
+**Cause.** The worst case of the next call (prompt tokens + max output
+tokens, priced with LiteLLM's model price map) would exceed
+`LLM_MAX_TOKENS_PER_RUN` or `LLM_MAX_COST_USD_PER_RUN`. Usually: more findings
+than usual (longer prompt), a retry, or a cap set too low after a model change.
+
+**Fix.**
+1. Check `finops_mart.mart_llm_usage_monthly` for the trend; a normal run uses
+   ~4k tokens per attempt.
+2. If the month really has more findings, raise the cap in the repository
+   variables (not in code), note it in CHANGELOG.md, and rerun with `--skip-load`.
+3. If a provider quota was hit, wait or switch `LLM_MODEL`.
+
+Drill: `LLM_MAX_TOKENS_PER_RUN=1000 python -m finops_reporter.pipeline --month 2026-11`.
+
+---
+
+## 5. Report delivery failed
+
+**Symptom** (exit code 1): `ALERT report delivery failed for <month>: slack: Slack webhook returned 404 ...`
+
+**Fix.** The report is already in `outputs/` and the workflow artifact.
+Rotate the webhook / SMTP secret in GitHub Secrets, rerun with `--skip-load`.
+Send the artifact manually if the audience is waiting.
+
+## Escalation
+
+Data questions -> FinOps data owner. Allocation disputes -> the budget owner
+named in the rule's comment in `config/allocation_rules.yaml`. Every fix gets
+one line in `CHANGELOG.md`.
