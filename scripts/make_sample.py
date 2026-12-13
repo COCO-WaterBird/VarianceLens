@@ -11,6 +11,11 @@ Files:
   columns: x_LineId (a line identifier; FOCUS defines none) and x_RecordType
   (which record type of docs/benchmarking/FOCUS_ANALYSIS.md section 6 a row
   illustrates).
+* gcp_billing_export.csv - a second, smaller billing account in the shape of
+  the Google Cloud standard usage cost export, flattened (service.description
+  -> service_description, labels -> JSON object, SUM(credits.amount) ->
+  credits_amount). It exercises the GCP native -> FOCUS mapping, including
+  credits.
 * budget.csv - department x month budget in USD.
 * known_anomalies.json - the injected anomalies, the expected answers for the
   variance and anomaly tests.
@@ -108,6 +113,83 @@ COMMITMENT_FEE = Decimal("300.00")  # billed every month, covers up to 600 hours
 COMMITMENT_USED_HOURS = {"2026-08": 500, "2026-09": 520, "2026-10": 480, "2026-11": 540}
 COMMITMENT_LIST_PRICE = Decimal("0.50")
 UNCOVERED_HOURS = 80  # the same VM's hours above the commitment: a separate, undiscounted row
+
+
+GCP_COLUMNS = [
+    "billing_account_id",
+    "invoice_month",
+    "cost_type",
+    "service_id",
+    "service_description",
+    "sku_id",
+    "sku_description",
+    "usage_start_time",
+    "usage_end_time",
+    "project_id",
+    "project_name",
+    "labels",
+    "location_region",
+    "cost",
+    "cost_at_list",
+    "credits_amount",
+    "currency",
+    "usage_amount",
+    "usage_unit",
+]
+GCP_BILLING_ACCOUNT_ID = "BA-SAMPLE-0002"
+# service, service id, sku, project, labels, unit, base cost, credits as a share of cost (negative)
+GCP_USAGE = (
+    ("BigQuery", "SVC-BQ", "Analysis", ("proj-sample-analytics", "Sample Analytics"),
+     {"business_unit": "NorthData"}, "TiB", 150, Decimal("-0.10")),
+    ("Compute Engine", "SVC-CE", "N2 Instance Core", ("proj-sample-batch", "Sample Batch"),
+     {"business_unit": "SouthEngineering"}, "Hours", 200, Decimal("-0.15")),
+    ("Cloud Storage", "SVC-GCS", "Standard Storage", ("proj-sample-analytics", "Sample Analytics"),
+     {"business_unit": "NorthData"}, "GiB-Months", 40, Decimal("0")),
+)
+
+
+def gcp_export(rng: random.Random) -> list[dict[str, str]]:
+    """Monthly lines of the second account: usage with credits, tax, one adjustment."""
+    rows = []
+
+    def add(month: str, cost_type: str, service: str, service_id: str, sku: str, project: tuple[str, str] | None,
+            labels: dict | None, cost: Decimal, credits: Decimal, usage_amount: Decimal | None, unit: str) -> None:
+        start, end = month_bounds(month)
+        rows.append({
+            "billing_account_id": GCP_BILLING_ACCOUNT_ID,
+            "invoice_month": month.replace("-", ""),
+            "cost_type": cost_type,
+            "service_id": service_id,
+            "service_description": service,
+            "sku_id": f"SKU-{service_id}-{sku.upper().replace(' ', '-')}",
+            "sku_description": sku,
+            "usage_start_time": iso(start),
+            "usage_end_time": iso(end),
+            "project_id": project[0] if project else "",
+            "project_name": project[1] if project else "",
+            "labels": json.dumps(labels, sort_keys=True, separators=(",", ":")) if labels else "",
+            "location_region": REGION[0],
+            "cost": money(cost),
+            "cost_at_list": money(cost),
+            "credits_amount": money(credits),
+            "currency": CURRENCY,
+            "usage_amount": "" if usage_amount is None else money(usage_amount),
+            "usage_unit": unit,
+        })
+
+    for month in MONTHS:
+        net = ZERO
+        for service, service_id, sku, project, labels, unit, base, credit_share in GCP_USAGE:
+            cost = Decimal(base + rng.randint(0, 20)).quantize(CENT)
+            credits = (cost * credit_share).quantize(CENT, ROUND_HALF_UP)
+            add(month, "regular", service, service_id, sku, project, labels, cost, credits,
+                Decimal(rng.randint(10, 99)), unit)
+            net += cost + credits
+        tax = (net * Decimal("0.05")).quantize(CENT, ROUND_HALF_UP)
+        add(month, "tax", "Tax", "SVC-TAX", "Sales tax", None, None, tax, ZERO, None, "")
+    add("2026-11", "adjustment", "BigQuery", "SVC-BQ", "Analysis", ("proj-sample-analytics", "Sample Analytics"),
+        {"business_unit": "NorthData"}, Decimal("-5.00"), ZERO, None, "")
+    return rows
 
 
 def money(value: Decimal) -> str:
@@ -337,12 +419,18 @@ def generate(rng: random.Random) -> tuple[list[dict[str, str]], list[dict[str, s
 
 def write(out_dir: Path) -> list[Path]:
     rows, budget_rows, anomalies = generate(random.Random(SEED))
+    gcp_rows = gcp_export(random.Random(SEED + 1))  # own stream: the FOCUS file does not change with it
     out_dir.mkdir(parents=True, exist_ok=True)
-    paths = [out_dir / "focus_billing.csv", out_dir / "budget.csv", out_dir / "known_anomalies.json"]
+    paths = [out_dir / "focus_billing.csv", out_dir / "budget.csv", out_dir / "known_anomalies.json",
+             out_dir / "gcp_billing_export.csv"]
     with paths[0].open("w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=COLUMNS, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
+    with paths[3].open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=GCP_COLUMNS, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(gcp_rows)
     with paths[1].open("w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=["department", "month", "budget_usd"], lineterminator="\n")
         writer.writeheader()

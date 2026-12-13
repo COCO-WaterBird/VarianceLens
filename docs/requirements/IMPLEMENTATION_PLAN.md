@@ -75,7 +75,7 @@ rebuild.
 |---|---|
 | Business objective | one trustworthy schema for every provider |
 | Current gap | FOCUS 1.0 only, 1.3+ fails; GCP credits mapped against FOCUS semantics; no cost-semantics checks (G-01, G-02, G-04) |
-| Proposed implementation | staging targets FOCUS 1.2 column semantics; `COALESCE(ServiceProviderName, ProviderName)`; carry ChargeClass, ListCost, ContractedCost; GCP credits emitted as Credit rows (or netted into BC and EC consistently); synthetic GCP-native export in `data/sample/` and FOCUS version recorded in the load manifest (moved from M1-1) |
+| Proposed implementation | staging targets FOCUS 1.2 column semantics; `COALESCE(ServiceProviderName, ProviderName)`; carry ChargeClass, ListCost, ContractedCost; GCP credits emitted as Credit rows (or netted into BC and EC consistently); synthetic GCP-native export in `data/sample/` and FOCUS version recorded in the load manifest (moved from M1-1). As built (2026-12-13): credits netted into BC and EC; missing columns rendered as typed NULLs; no row de-duplication; version detection not built, because no verified column-to-version rule exists yet (decide with G-01 in an ADR) |
 | Files affected | `sql/staging/*` (ported), `src/variancelens/transform/`, `tests/unit/test_staging.py`, `docs/data_dictionary.md` |
 | Dependencies | M1-1 |
 | Acceptance criteria | AC-REQ-002-1..4 |

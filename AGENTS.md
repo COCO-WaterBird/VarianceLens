@@ -212,6 +212,7 @@ BigQuery SQL with sqlglot.
 * `config/` - `allocation_rules.yaml`, `thresholds.yaml`, `focus_validator_overrides.yaml`
 * `data/` - `budget.csv` (synthetic demo, committed); `raw/` (downloads, `focus_gcp/` extract) and `synthetic/*.parquet` (generated, ignored); `synthetic/known_anomalies.json`
 * `sql/raw/`, `sql/staging/`, `sql/marts/`, `sql/checks/` - all SQL, shared by both backends
+* `sql/variancelens/` - SQL of the `variancelens` package (templates use `{{ ds }}`, `{{ MONEY }}`, `{{ TIMESTAMP }}`, `col()`); every file must render and parse as BigQuery (`tests/unit/test_sql_bigquery.py`)
 * `src/finops_reporter/` - pipeline modules
 * `prompts/` - versioned LLM prompts (front matter with `version`)
 * `scripts/` - data download, synthesis, export, validator, failure simulation, GCP setup
