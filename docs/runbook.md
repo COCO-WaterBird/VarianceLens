@@ -121,6 +121,7 @@ Checks of the new `variancelens` package (`sql/variancelens/checks/`, run by
 | `charge_period_in_billing_period` | a charge starts outside its billing period and is not `ChargeClass = Correction` (corrections for earlier periods are exempt): mis-dated or late lines | inspect the lines in `stg_billing`; confirm with the provider before sending |
 | `single_billing_currency` | more than one BillingCurrency; there is no FX conversion, and currencies are never added together | report each currency separately until FX conversion exists |
 | `duplicate_line_ids` | the same source line id (`x_LineId`) appears more than once: a file delivered or appended twice. Lines are never dropped and equal amounts are not duplicates; GCP native lines have no line id and are not checked (the count is shown) | replace the source file with a single copy and run `make rebuild` |
+| `cost_reconciliation` | a layer (staged, `mart_cost_monthly`; later allocation, department, report) has a different line count than raw, or a BilledCost or EffectiveCost total 0.01 or more away from raw, for some source, month and currency. `observed` names the largest difference | `SELECT * FROM variancelens.mart_reconciliation WHERE billing_month = '<month>' ORDER BY cost_metric, layer_rank` shows where the cost changed; fix that model (usually a join or filter dropping or repeating lines) and run `make rebuild` |
 
 4. Never bypass a blocking check to "just send it": a wrong number in front
    of the CFO costs more than a late report. Tell the report audience it is

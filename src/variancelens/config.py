@@ -25,6 +25,9 @@ DEFAULT_DATASET = "variancelens"
 DEFAULT_DUCKDB_PATH = ROOT / "data" / "local_warehouse.duckdb"
 BACKENDS = ("duckdb", "bigquery")
 
+# Largest difference, in billing currency, at which two totals of one metric still reconcile.
+RECONCILIATION_TOLERANCE = "0.01"
+
 # The command that (re)creates data/sample/; named in every "file missing" error.
 SAMPLE_COMMAND = "uv run python scripts/make_sample.py"
 

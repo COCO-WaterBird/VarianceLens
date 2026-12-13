@@ -135,7 +135,7 @@ rebuild.
 |---|---|
 | Business objective | finance can trust that nothing is lost or counted twice |
 | Current gap | EffectiveCost only; no report-total check |
-| Proposed implementation | reconciliation per metric (BilledCost and EffectiveCost separately, never summed): raw -> staged -> allocated -> department -> report, within 0.01 |
+| Proposed implementation | reconciliation per metric (BilledCost and EffectiveCost separately, never summed): raw -> staged -> allocated -> department -> report, within 0.01. As built (2026-12-13): `mart_reconciliation` (one row per layer, source, month, currency and metric) and check 11 over the layers that exist (raw, staged, `mart_cost_monthly`); REQ-007 adds the allocated and department layers, REQ-009 the report total |
 | Files affected | `sql/checks/05_allocation_reconciles.sql` (ported, extended), new report-total check, `tests/unit/test_reconcile.py` |
 | Dependencies | M1-4 (allocation join comes in M1-7; the check is extended there) |
 | Acceptance criteria | AC-REQ-006-1..3 |
