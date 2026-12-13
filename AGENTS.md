@@ -1,0 +1,413 @@
+# AGENTS.md
+
+This file gives guidance to AI coding assistants working in this repository.
+
+## Project Overview
+
+VarianceLens (package `ai-finops-variance-reporter`, module `finops_reporter`)
+turns the monthly cloud bill into a department-level budget variance report
+with plain-English commentary for finance leadership.
+
+Core principle: **numbers are computed by SQL, words are written by the LLM,
+and code checks that the two agree before anything is sent.** The LLM never
+calculates anything; it only describes a facts JSON that SQL already produced.
+
+Inputs are FOCUS 1.0 billing data (AWS, Azure, OCI from the FinOps Foundation
+sample, plus a synthetic GCP native export), `data/budget.csv`, and
+`config/allocation_rules.yaml`. All cost amounts, the 12-month history, GCP
+lines, budgets and the five injected anomalies are synthetic and generated
+with a fixed seed by `scripts/synthesize_history.py`. Details:
+`docs/data_dictionary.md`.
+
+Work from the repo root. Prefer small, scoped changes. Avoid unrelated
+refactors.
+
+## Tech Stack
+
+* Language: Python 3.11+, packaged with setuptools (`pyproject.toml`, `src/` layout)
+* Data: pandas, pyarrow (Parquet), PyYAML for config, Jinja2 for SQL templates and report rendering
+* Warehouse: DuckDB (local and CI, no credentials) or Google BigQuery (`google-cloud-bigquery`, `db-dtypes`)
+* LLM: LiteLLM (any provider by model name, e.g. `gemini/gemini-2.5-flash`); built-in `offline`, `offline-flaky`, `offline-faulty` writers need no API key
+* Delivery: Slack incoming webhooks (`requests`), SMTP email
+* Testing: pytest; sqlglot parses rendered SQL as BigQuery in CI
+* Conformance: FinOps Foundation `focus-validator`, in its own virtualenv (`requirements-validator.txt`)
+* Dashboard: Looker Studio on top of `finops_mart` (`docs/looker_studio.md`)
+* Automation: GitHub Actions with Workload Identity Federation to GCP
+
+Optional dependency groups: `dev` (pytest, sqlglot), `llm` (litellm),
+`bigquery`. Core code must run with only the base dependencies plus `dev`.
+
+## Commands
+
+Run each command on its own. Do not chain commands with `;`, `&&` or `||`,
+and do not use `( ... )` subshells. Do not run inline Python
+(`python3 -c ...`); write a `.py` file under `scripts/` and run it.
+
+### Setup (Python 3.11+)
+
+Prerequisites: Python 3.11+. Optional: `gcloud` CLI (BigQuery backend only).
+No Docker or cloud account is needed for local work.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev,llm,bigquery]"
+cp .env.example .env
+```
+
+`.env` is optional and git-ignored; `config.py` reads it at startup and real
+environment variables always win. Defaults: DuckDB at
+`data/warehouse.duckdb`, `LLM_MODEL=offline`, no notifications (dry run).
+
+To use BigQuery and a real model, set `FINOPS_BACKEND=bigquery`,
+`GCP_PROJECT`, `LLM_MODEL` and the matching API key in `.env`, then sign in:
+
+```bash
+gcloud auth application-default login
+```
+
+### Prepare data (deterministic, fixed seed)
+
+```bash
+python scripts/download_sample.py
+python scripts/synthesize_history.py
+```
+
+### Run tests
+
+```bash
+pytest -q                                  # all tests
+pytest tests/test_verify.py                # one file
+pytest tests/test_known_anomalies.py       # end-to-end anomaly detection
+```
+
+`tests/test_known_anomalies.py` needs the synthetic data from the step above.
+
+### Run the pipeline
+
+```bash
+python -m finops_reporter.pipeline --month 2026-11 --no-notify              # local DuckDB, offline writer
+python -m finops_reporter.pipeline --month 2026-11 --checks-only            # data-quality checks only
+python -m finops_reporter.pipeline --month 2026-11 --skip-load --no-notify  # reuse raw tables
+```
+
+Outputs go to `outputs/report_<month>.{md,html,json}` and run logs to
+`runs/run_<id>.json`. Both directories are generated; do not commit them.
+
+### Failure drills (see `docs/runbook.md`)
+
+```bash
+python -m finops_reporter.pipeline --month 2026-11 --no-notify --model offline-flaky   # retry succeeds
+python -m finops_reporter.pipeline --month 2026-11 --no-notify --model offline-faulty  # data-only fallback
+python scripts/simulate_failure.py drop-raw                                            # then run with --skip-load
+python scripts/simulate_failure.py bad-dates                                           # then run with --skip-load
+```
+
+### FOCUS conformance (isolated environment, as in CI)
+
+```bash
+python -m venv .venv-validator
+.venv-validator/bin/pip install -r requirements-validator.txt
+python scripts/export_focus_csv.py --rows 5000 --out outputs/focus_export.csv
+.venv-validator/bin/python scripts/run_focus_validator.py outputs/focus_export.csv
+```
+
+Validator rule overrides live in `config/focus_validator_overrides.yaml`; each
+override MUST carry a documented reason.
+
+## Architecture
+
+### Pipeline
+
+| Step | Code | What happens |
+|---|---|---|
+| 1 Load | `load.py` | Raw files to `finops_raw.*` with WRITE_TRUNCATE (idempotent). Log tables are created if missing, never truncated. |
+| 2 Staging | `sql/staging/` | Rename columns, map GCP native to FOCUS, union, de-duplicate, extract normalized tag columns. |
+| 3 Allocation | `allocate.py` + `sql/marts/mart_cost_allocated.sql` | YAML rules compiled into one SQL `CASE` (first match wins); every line gets exactly one department. |
+| 4 Marts | `sql/marts/` | Shared pool redistribution, budget variance, MoM, drivers, daily anomalies, unallocated, service view, LLM usage. |
+| 5 Checks | `quality.py` + `sql/checks/` | Severity `error` blocks the report; `warn` does not. |
+| 6 Variance | `variance.py` | Applies `config/thresholds.yaml`, ranks findings, builds the ID-free facts JSON. |
+| 7 Commentary | `summarize.py` + `llm_usage.py` | Versioned prompt, LiteLLM call, token and USD caps, usage logged. |
+| 8 Verify | `verify.py` | Every number in the commentary checked against facts (0.5% tolerance). Retry once with feedback, then data-only fallback plus alert. |
+| 9 Deliver | `report.py` + `notify.py` | Markdown, HTML, Slack, email; dry run when nothing is configured. |
+
+`pipeline.py` orchestrates the steps. Exit codes: `0` ok (including data-only
+fallback), `1` error, `2` data-quality block.
+
+### Two backends, one set of SQL
+
+`warehouse.py` renders each SQL file with Jinja and a dialect object
+(`DuckDBDialect`, `BigQueryDialect`). DuckDB runs everything locally and in CI
+without credentials. `tests/test_bigquery_sql.py` parses every rendered file as
+BigQuery SQL with sqlglot.
+
+### Repository layout
+
+* `config/` - `allocation_rules.yaml`, `thresholds.yaml`, `focus_validator_overrides.yaml`
+* `data/` - `budget.csv` (generated, committed); `raw/` and `synthetic/*.parquet` (generated, ignored); `synthetic/known_anomalies.json`
+* `sql/raw/`, `sql/staging/`, `sql/marts/`, `sql/checks/` - all SQL, shared by both backends
+* `src/finops_reporter/` - pipeline modules
+* `prompts/` - versioned LLM prompts (front matter with `version`)
+* `scripts/` - data download, synthesis, export, validator, failure simulation, GCP setup
+* `tests/` - pytest suite
+* `docs/` - architecture, runbook, data dictionary, Looker Studio build sheet, development plan (Chinese)
+* `.github/workflows/` - `ci.yml` (tests, pipeline, focus-validator), `monthly_report.yml` (daily checks, monthly report)
+
+## Making Code Changes
+
+1. Identify which pipeline step(s) the change touches (table above) and which tests cover them.
+2. While iterating, run only the related tests, e.g. `pytest tests/test_allocate.py` or `pytest tests/test_verify.py -k tolerance`.
+3. Before finalizing, run the same checks as CI: `pytest -q`, the end-to-end pipeline on DuckDB (`--no-notify`, then `--skip-load --no-notify --model offline-flaky`), and the FOCUS validator when staging or export columns changed.
+4. Read the generated `outputs/report_<month>.md` when the change can affect report content.
+
+## Common Development Tasks
+
+### Adding an allocation rule
+
+Edit `config/allocation_rules.yaml`. Rules are ordered; the first rule whose
+conditions all match wins, so place specific rules before general ones.
+
+```yaml
+  - name: subaccount-orion-zenith        # unique, kebab-case; stamped on every allocated row
+    department: SRE                      # must be listed under `departments`
+    when:
+      sub_account_name: {equals: "Orion Zenith"}
+```
+
+Operators: `equals`, `in`, `regex`, `is_null`. Fields: `provider`,
+`sub_account_id`, `sub_account_name`, `service_name`, `service_category`,
+`charge_category`, `region_id`, `tag.<key>` (key declared under `tag_keys`).
+`allocate.py` validates the file and raises `RuleError` on mistakes. Bump
+`version`, then run `pytest tests/test_allocate.py`.
+
+### Adding a data-quality check
+
+Create `sql/checks/NN_<name>.sql` (next free number). It returns exactly one row:
+
+```sql
+-- What this checks and why it matters.
+SELECT
+  'my_check' AS check_name,
+  'error' AS severity,                    -- 'error' blocks the report, 'warn' does not
+  COUNT(*) = 0 AS passed,
+  CONCAT(CAST(COUNT(*) AS {{ STRING }}), ' bad rows') AS observed,
+  '0 rows' AS expected,
+  'What the on-call person should do.' AS detail
+FROM {{ mart }}.stg_billing
+WHERE billing_month = {{ lit(month) }} AND ...
+```
+
+`quality.py` picks it up automatically. Add a test in `tests/test_quality.py`
+that breaks the data on `tiny_wh` and asserts the check fails, and add a row to
+the check table in `docs/runbook.md`.
+
+### Adding a mart (or staging model)
+
+1. Create `sql/marts/mart_<name>.sql` as `CREATE OR REPLACE TABLE {{ mart }}.mart_<name> AS SELECT ...`.
+2. Add it to `MARTS` (or `STAGING`) in `src/finops_reporter/models.py`, after the models it reads from.
+3. Document the table and its grain in `docs/architecture.md` and its columns in `docs/data_dictionary.md`.
+4. Add a hand-calculated test against `tiny_wh`.
+
+### Adding a dialect helper
+
+When DuckDB and BigQuery need different syntax, add a method to `Dialect` and
+implement it in `DuckDBDialect` and `BigQueryDialect` (`warehouse.py`), expose
+it in `render_sql`, and extend `tests/test_bigquery_sql.py::test_bigquery_dialect_macros`.
+
+### Changing variance thresholds
+
+Edit `config/thresholds.yaml` and bump its `version`. A finding needs both the
+percentage and the dollar condition. Then run `pytest tests/test_variance.py`
+and `pytest tests/test_known_anomalies.py` (5 of 5 detected, 0 false alerts in
+2026-08 must still hold).
+
+### Changing the prompt or commentary shape
+
+Edit `prompts/variance_summary.md` and bump `version`. When the JSON shape
+changes, update the offline writer and parsing in `summarize.py`, the checks in
+`verify.py`, rendering in `report.py`, and `tests/test_summarize.py` /
+`tests/test_verify.py`. Drill the fallback with `--model offline-faulty`.
+
+### Adding a setting
+
+Add a field to `Settings` in `config.py` and read it in `Settings.from_env()`.
+Add the variable name to `.env.example` (empty value if secret). When the
+monthly workflow needs it, pass it in `.github/workflows/monthly_report.yml`
+from `vars` (non-secret) or `secrets`.
+
+### Adding a failure drill
+
+Add a mode to `scripts/simulate_failure.py`, reproduce the failure, and add a
+runbook section with the real log excerpt, cause, fix, prevention and drill
+commands.
+
+## Error Handling
+
+* Raise specific exceptions with actionable messages: `RuleError` (bad allocation rules), `SourceMissing` (input file missing; the message names the command that creates it), `BudgetExceeded` (LLM cost cap), `LLMCallError`, `DeliveryError`. Use `ValueError` / `LookupError` for bad input and missing rows.
+* Do not swallow exceptions inside steps. `pipeline.run()` is the single place that catches everything, sends an alert (`notify.send_alert`), writes `runs/run_<id>.json`, and returns an exit code.
+* Exit codes are a contract with the workflow: `EXIT_OK = 0`, `EXIT_ERROR = 1`, `EXIT_DQ = 2` (`pipeline.py`). Do not add codes without updating `docs/runbook.md`.
+* Alert messages say what failed, for which month, and what to do next; add a hint pointing at the runbook section when the cause is known.
+* LLM problems degrade, they do not crash: failed verification, cap reached or call errors produce the data-only report plus an alert.
+
+## Invariants
+
+These hold for every change. A change that breaks one MUST NOT be merged.
+
+### Numbers and the LLM
+
+* Every number in a report comes from SQL. Python MUST NOT compute report figures that SQL could compute; the LLM MUST NOT compute anything.
+* The facts JSON sent to the LLM contains only aggregates and names. Account IDs, resource IDs, raw billing lines and tags MUST NOT be sent (`tests/test_summarize.py::test_no_identifiers_sent_to_llm`).
+* Causes in the commentary come only from the SQL `drivers`. Unexplained variances say the cause needs confirmation from the budget owner.
+* A commentary that fails verification is never sent. The verification tolerance and the retry-once-then-fallback behavior in `verify.py` stay unless the user asks to change them.
+* Per-run token and USD caps (`LLM_MAX_TOKENS_PER_RUN`, `LLM_MAX_COST_USD_PER_RUN`) are checked before each call.
+
+### Prompts
+
+* Any change to `prompts/variance_summary.md` bumps its `version` in the front matter (semver).
+* Prompt and output shape changes need matching updates in `summarize.py`, `verify.py` and `tests/test_summarize.py`.
+
+### Allocation
+
+* Every billing line is allocated to exactly one department; allocated total equals source total to the cent (`sql/checks/05_allocation_reconciles.sql`).
+* Any change to `config/allocation_rules.yaml` bumps its top-level `version`.
+* New departments go in the `departments` list and need budget rows in `data/budget.csv` (via `scripts/synthesize_history.py`, not hand edits).
+
+### SQL
+
+* SQL files are Jinja templates. Use the dialect helpers (`regex_match`, `json_str`, `month_str`, `to_date`, `add_days`, `lit`, and the types `{{ STRING }}`, `{{ INT }}`, `{{ FLOAT }}`, `{{ BOOL }}`) instead of backend-specific syntax.
+* Reference tables through `{{ raw }}` and `{{ mart }}`, never hard-coded dataset names.
+* Use only load jobs and DDL (`CREATE OR REPLACE TABLE ... AS SELECT`), never DML (`INSERT`, `UPDATE`, `DELETE`, `MERGE`): the BigQuery sandbox rejects DML.
+* A new staging or mart file is registered in `finops_reporter/models.py` (`STAGING` / `MARTS`); `tests/test_bigquery_sql.py::test_every_sql_file_is_covered` fails otherwise.
+* A new check is a file `sql/checks/NN_<name>.sql` returning one row with `check_name`, `severity` (`'error'` or `'warn'`), `passed`, `observed`, `expected`, `detail`. Checks are picked up automatically. Add a row for it to the table in `docs/runbook.md` section 2.
+* Blocking checks MUST NOT be weakened or bypassed to make a report go out.
+
+### Data
+
+* Synthetic data is deterministic. Do not change the seed or the injected anomalies without updating `data/synthetic/known_anomalies.json`, `tests/test_known_anomalies.py`, and the results table in `README.md`.
+* Do not commit generated files under `data/raw/`, `data/synthetic/*.parquet`, `outputs/`, `runs/`, or `*.duckdb`.
+
+### Secrets
+
+* Never commit `.env`, key files or real webhook URLs. New settings go into `.env.example` (name only, empty value for secrets) and `config.py`.
+* GCP access uses Workload Identity Federation and `gcloud auth application-default login`; no service-account key files.
+
+## Key Conventions
+
+* Follow the existing code style and patterns; write clear, self-documenting code with descriptive names.
+* Do not introduce new dependencies without discussion. When one is agreed, put it in the right group in `pyproject.toml` (base, `dev`, `llm`, `bigquery`); validator-only packages go in `requirements-validator.txt`.
+* Compute in SQL, not pandas. Python orchestrates, applies thresholds and formats; aggregation and allocation stay in `sql/`.
+* Keep output contracts backward-compatible unless the change is explicitly about them: `outputs/report_<month>.json`, `runs/run_<id>.json`, the `finops_mart` tables Looker Studio reads, and the log tables `llm_usage` / `ai_summaries`.
+* Log tables are created with `CREATE TABLE IF NOT EXISTS` and are append-only. Adding a column does not migrate an existing BigQuery table; plan and document that step.
+* Each config file (`allocation_rules.yaml`, `thresholds.yaml`, prompts) carries a `version`; bump it on every change.
+* Money in reports is formatted like `$12,345.67`, percentages like `19.6%`.
+* Write tests for new functionality and changes; update docs for user-visible changes.
+
+## Code Style
+
+No linter or formatter is configured. Match the surrounding code.
+
+### Python
+
+* 4-space indentation; lines up to about 120 characters.
+* `from __future__ import annotations` at the top of every module; type hints on public functions.
+* Module docstring explaining the module's role; docstrings on public functions whose behavior is not obvious.
+* Diagnostics through `logging` (`log = logging.getLogger(__name__)`); `print` only for CLI output and GitHub Actions annotations.
+* Settings are read in `config.py` (`Settings`), not with scattered `os.environ` reads. Paths come from the constants in `config.py` (`ROOT`, `SQL_DIR`, ...).
+* Prefer `dataclass` for structured results (e.g. `CheckResult`, `Finding`, `VerificationResult`).
+
+### Naming
+
+* Functions and variables: `snake_case`; classes: `PascalCase`; constants: `UPPER_SNAKE_CASE`.
+* Python files: `snake_case.py`; tests: `tests/test_<module>.py`.
+* SQL: `staging/stg_<name>.sql`, `marts/mart_<name>.sql`, `checks/NN_<name>.sql`; table name equals file name. Columns are `snake_case`; raw FOCUS columns keep their PascalCase names until staging renames them.
+* Allocation rule names: kebab-case (`bu-data`, `subaccount-orion-zenith`).
+
+### SQL
+
+* Uppercase keywords, 2-space indentation, one selected column per line in longer queries.
+* Start each file with a comment saying what it builds or checks and why.
+
+### Comments
+
+* Explain why, not what.
+* Use `TODO:` for actionable technical debt.
+
+## Testing
+
+* Bug fixes start with a failing test that reproduces the bug; new behavior comes with tests (red, green, refactor).
+* Expected values in allocation and variance tests are worked out by hand (see `EXPECTED` in `tests/conftest.py`), not copied from the code's output.
+* Assert meaningful values (amounts, row counts, check names), not only that something is non-empty.
+* Tests never call a real LLM, BigQuery, Slack or SMTP. Use the `offline*` models and DuckDB.
+* Fixtures in `tests/conftest.py`:
+  * `tiny_wh` - in-memory DuckDB with a handful of hand-checkable lines
+  * `synthetic_wh` - the full 12-month synthetic dataset; skipped when the data has not been generated
+  * `known_anomalies` - the injected anomalies from `data/synthetic/known_anomalies.json`
+* Tests may use DML (`UPDATE`) on DuckDB to break data on purpose; pipeline SQL may not.
+* Run `pytest -q` before saying a change is done, and report failures with their output.
+
+## CI Pipeline
+
+`.github/workflows/ci.yml` runs on every push and pull request, in one job:
+
+1. Install `.[dev,llm,bigquery]` on Python 3.11.
+2. Download the FOCUS sample (cached) and synthesize 12 months.
+3. `pytest -q`.
+4. End-to-end pipeline for 2026-11 on DuckDB with the offline model, then again with `offline-flaky`.
+5. Export a FOCUS CSV and run `focus-validator` in a separate virtualenv.
+6. Upload `outputs/` and `runs/` as an artifact.
+
+`.github/workflows/monthly_report.yml` runs daily (checks only) and on the 3rd
+of each month (full report) against BigQuery. Mirror the CI steps locally when
+validating a change end to end.
+
+## Known Pitfalls
+
+* BigQuery sandbox tables expire after 60 days. Runs with `--skip-load` then fail with a missing-table error; rerun without it (runbook section 1).
+* DuckDB rejects `DATE_ADD(x, INTERVAL -1 DAY)`; use the `add_days` helper.
+* `focus-validator` 1.0.0 needs `multimethod==1.10` and `sqlalchemy<2`, must run from its package directory, and uses pre-GA column names (5 rules overridden). Keep it out of the main virtualenv.
+* `synthetic_wh` and `known_anomalies` tests are skipped, not failed, when data has not been generated. A green run without data is not a full run.
+* The pipeline silences `LiteLLM`, `httpx` and `urllib3` logs below WARNING; use `-v` for debug logs from this package.
+
+## Git and Pull Requests
+
+* Commit or push only when asked. Branch off `main` before committing.
+* Keep PRs single-purpose; include only changes related to the task.
+* PR body includes: summary, testing notes (what was run, and what was intentionally skipped or out of scope), and which invariants above the change touches.
+* Reference the GitHub issue when there is one (e.g. `Fixes #12`).
+* CI (`.github/workflows/ci.yml`) MUST pass: tests, end-to-end pipeline on DuckDB, and focus-validator.
+
+### Commit messages
+
+* Imperative mood: "Fix bug", not "Fixed bug".
+* Small and focused on a single change.
+* Describe what and why, not how.
+
+### PR titles
+
+* Start with a capital letter and a real word.
+* At least three words.
+* Imperative mood (e.g. "Add BigQuery cost cap", not "Added BigQuery cost cap").
+
+## Working Files
+
+Per-task notes go in `.ai/work/<kebab-case-task-name>/`:
+
+* `research.md` - findings and requirements
+* `plan.md` - implementation approach
+* `tasks.md` - progress tracking
+
+Delete the folder before merging; move anything worth keeping to `docs/`.
+Persistent learnings go in `.ai/memory/`.
+
+## File Access
+
+Read and write only files inside this project folder. When an external file
+is needed, ask the user to copy it into the project first.
+
+## Reference Files
+
+* `docs/architecture.md` - design, tables, access control, responsible AI controls
+* `docs/runbook.md` - failure symptoms, causes, fixes, drills
+* `docs/data_dictionary.md` - columns, sources, what is synthetic
+* `docs/development_plan.md` - original plan (Chinese)
+* `THIRD_PARTY.md` - licenses (FOCUS sample data is CC BY 4.0)
