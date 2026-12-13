@@ -1,0 +1,25 @@
+{
+  "seed": 20261101,
+  "anomalies": [
+    {
+      "type": "budget_overrun",
+      "department": "Marketing",
+      "month": "2026-11",
+      "detail": "Cloud Run quantity doubled from 2026-11-10 to month end"
+    },
+    {
+      "type": "daily_spike",
+      "department": "SRE",
+      "date": "2026-11-18",
+      "detail": "Compute Engine quantity x6 on one day"
+    }
+  ],
+  "not_anomalies": [
+    {
+      "type": "correction",
+      "department": "Engineering",
+      "billing_month": "2026-10",
+      "detail": "ChargeClass Correction for a 2026-09 charge: not a 2026-10 variance"
+    }
+  ]
+}

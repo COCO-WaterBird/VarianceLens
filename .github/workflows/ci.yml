@@ -9,6 +9,31 @@ permissions:
   contents: read
 
 jobs:
+  # variancelens package (new layout): uv, ruff, unit tests only.
+  # No GCP credentials: tests/integration (BigQuery) runs manually.
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Lint
+        run: |
+          uv run ruff check src/variancelens tests/unit
+          uv run ruff format --check src/variancelens tests/unit
+
+      - name: Unit tests
+        run: uv run pytest tests/unit -q
+
+  # finops_reporter pipeline (existing): kept until its code is ported REQ by REQ.
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20

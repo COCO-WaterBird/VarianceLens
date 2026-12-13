@@ -11,8 +11,15 @@ dependencies = [
     "jinja2>=3.1",
     "duckdb>=1.0",
     "requests>=2.31",
+    # BigQuery is the primary warehouse (sandbox-compatible: load jobs and DDL only)
+    "google-cloud-bigquery>=3.17",
+    "db-dtypes>=1.2",
+    "python-dotenv>=1.0",
+    "litellm>=1.40",   # LLM SDK: one interface to Gemini, Claude, OpenAI
 ]
 
+# Kept so `pip install -e ".[dev,llm,bigquery]"` (existing CI job, AGENTS.md)
+# still works; with uv, `uv sync` installs the base dependencies and the dev group.
 [project.optional-dependencies]
 bigquery = [
     "google-cloud-bigquery>=3.17",
@@ -23,7 +30,15 @@ llm = [
 ]
 dev = [
     "pytest>=8",
+    "ruff>=0.8",
     "sqlglot>=25",   # parses the BigQuery-dialect SQL in CI without GCP credentials
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+    "sqlglot>=25",
 ]
 
 [project.scripts]
@@ -39,3 +54,10 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

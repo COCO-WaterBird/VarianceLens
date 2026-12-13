@@ -1,0 +1,152 @@
+# Requirements matrix
+
+One row per requirement in the [PRD](PRD.md). Agents start each session here
+and pick the highest-priority row that is not Verified (under the Definition
+of Done), in the order of the [implementation plan](IMPLEMENTATION_PLAN.md).
+
+Updated 2026-12-13 from [CURRENT_STATE.md](../benchmarking/CURRENT_STATE.md).
+
+## Status values
+
+| Status | Meaning |
+|---|---|
+| Not Assessed | not yet examined |
+| Not Started | no code |
+| In Progress | partly built: some of the requirement exists, some does not |
+| Implemented | code exists for the requirement, but there is no passing test or reproducible run proving it |
+| Verified | a passing test or a recorded reproducible run proves the behaviour |
+| Mocked | works only against a stand-in; never a real integration |
+| Blocked | cannot proceed without a decision or access |
+
+**Scope of the status column:** it describes the capability as it exists
+today, almost all of it in `src/finops_reporter/`, run locally on DuckDB.
+Under the Definition of Done (code in `src/variancelens/`, input from
+`data/sample/`, run in the BigQuery sandbox) **no requirement is Verified
+yet**; that is what "Remaining gaps" records.
+
+Evidence commands (run 2026-12-12/13, details in CURRENT_STATE.md §1):
+E1 `uv run pytest -q` -> 133 passed; E2 pipeline `--no-notify` (focus-gcp)
+-> exit 0, verified 2/2; E3 pipeline synthetic-demo 2026-11 -> exit 0, 9
+checks pass, 6 findings, verified 79/79; E4 `--model offline-flaky` -> retry
+verified; E5 `--model offline-faulty` -> data-only fallback plus alert;
+E6 no run log with backend bigquery; E7 (2026-12-13, REQ-001)
+`uv run pytest tests/unit -q` -> 30 passed and `uv run pytest -q` -> 156
+passed, `make lint` clean.
+
+## Matrix
+
+| ID | Requirement | Description | Priority | Status | Implementation source | Test file | AC IDs | Verification evidence | Remaining gaps | Reference project | Recommended next action |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| REQ-001 | Cloud Billing Ingestion | Load synthetic FOCUS files from `data/sample/` into BigQuery with load jobs; GCP export optional | P0 | Implemented | `scripts/make_sample.py`, `data/sample/`, `src/variancelens/ingest/load.py`, `src/variancelens/warehouse.py` (DuckDB) | `tests/unit/test_ingest.py`, `tests/unit/test_make_sample.py` | AC-REQ-001-1..4 | E7: `uv run pytest tests/unit -q` 30 passed, every AC-REQ-001 test passes on DuckDB (646 FOCUS rows, 20 budget rows, cost sums exact); generator output byte-identical to the committed files | BigQuery load job not built or run (REQ-003), so not Verified; GCP native export sample and FOCUS version detection moved to REQ-002 | FOCUS | REQ-003 adds the BigQuery backend behind `replace_table` |
+| REQ-002 | FOCUS Data Standardization | Standardize to the selected FOCUS version, validate cost semantics | P0 | In Progress | `sql/staging/stg_focus_billing.sql`, `stg_gcp_billing.sql`, `stg_billing.sql`, checks 04, 08 | `tests/test_focus_gcp_source.py`, `tests/test_quality.py` | AC-REQ-002-1..4 | E1; E2 warns on 115 non-FOCUS values | FOCUS 1.0 columns only; FOCUS 1.3+ files fail without ProviderName; ChargeClass, commitment columns unused; suspected GCP BilledCost mapping error; dedupe may drop legitimate equal-amount rows | FOCUS | Port staging; target version per FOCUS_ANALYSIS; semantic checks |
+| REQ-003 | BigQuery Integration | Primary warehouse, sandbox-compatible, idempotent rebuild | P0 | Implemented | `src/finops_reporter/warehouse.py` (`BigQueryWarehouse`), `scripts/setup_gcp_wif.sh` | `tests/test_bigquery_sql.py` (parse only) | AC-REQ-003-1..4 | SQL parses as BigQuery; no DML (grep); E6: never executed | no BigQuery run; two datasets vs `BQ_DATASET`; settings names (C-05); log tables expire (C-07) | none | Port warehouse layer, new settings, manual integration rebuild test |
+| REQ-004 | SQL Data Transformation | Layered SQL with `CREATE OR REPLACE` tables or views | P0 | Verified | `sql/staging/*`, `sql/marts/*`, `src/finops_reporter/models.py` | `tests/test_bigquery_sql.py::test_every_sql_file_is_covered`, `tests/test_allocate.py` | AC-REQ-004-1..3 | E1, E3 (11 models built) | verified on DuckDB only; FLOAT money (C-04) | FOCUS use cases | Port with NUMERIC money type |
+| REQ-005 | Data Quality Validation | Required fields, types, missing, invalid, duplicates, business rules | P0 | Verified | `src/finops_reporter/quality.py`, `sql/checks/01-09` | `tests/test_quality.py` (11) | AC-REQ-005-1..4 | E1; E2/E3 check output | no type or semantic checks per FOCUS cost rules; dedupe key relies on amounts | FOCUS validator | Port checks; add FOCUS semantic checks |
+| REQ-006 | Cost Reconciliation | Source = transformed = allocated = reported within 0.01, one metric | P0 | Verified | `sql/checks/05_allocation_reconciles.sql`, `09_duplicates_removed.sql` | `tests/test_allocate.py` (total preserved), `tests/test_quality.py` | AC-REQ-006-1..3 | E2/E3: max diff 0.0, 0 lines | EffectiveCost only; BilledCost not reconciled; report totals not checked against marts | OpenCost (contrast) | Port; add billed-cost and report-total reconciliation |
+| REQ-007 | Cost Allocation | Department/team/application/service ownership; shared and unallocated | P0 | Verified | `src/finops_reporter/allocate.py`, `config/allocation_rules.yaml`, `sql/marts/mart_cost_allocated.sql`, `mart_department_monthly.sql` | `tests/test_allocate.py` (13) | AC-REQ-007-1..4 | E1; hand-calculated `tiny_wh` expectations | department only (no team/application dimension); one shared pool, proportional only | OpenCost | Port; add owner dimensions and sharing modes |
+| REQ-009 | Variance Analysis | Budget, MoM, period-over-period, absolute, %, drivers | P0 | In Progress | `sql/marts/mart_budget_variance.sql`, `mart_variance_drivers.sql`, `src/finops_reporter/variance.py`, `config/thresholds.yaml` | `tests/test_variance.py` (9), `tests/test_known_anomalies.py` | AC-REQ-009-1..4 | E1; known anomalies 5/5, 0 false alerts | MoM `LAG` skips missing months; no generic period-over-period; corrections not separated; metric not configurable | FOCUS use cases | Port; fix prior-period join; add period-over-period |
+| REQ-012 | LLM-assisted Variance Summaries | Summaries from validated figures; drivers vs hypotheses separated | P0 | In Progress | `src/finops_reporter/summarize.py`, `verify.py`, `llm_usage.py`, `prompts/variance_summary.md` | `tests/test_summarize.py`, `tests/test_verify.py`, `tests/test_llm_usage.py` | AC-REQ-012-1..4 | E1, E3, E4, E5 | no hypothesis field; no `evals/`; real model not measured | OpenOps (contrast) | Port; add hypotheses field and evals |
+| REQ-008 | Recurring Showback Reporting | Recurring stakeholder cost reports | P1 | In Progress | `src/finops_reporter/report.py`, `mart_department_monthly.sql`, `mart_service_monthly.sql` | `tests/test_focus_gcp_source.py` (report labels) | AC-REQ-008 (TODO) | E2, E3 reports written | showback is a table inside the variance report; no separate recurring showback | OpenCost | Separate showback report after M1 |
+| REQ-010 | Cost Anomaly Detection | Configurable thresholds, documented rules | P1 | Implemented | `sql/marts/mart_daily_anomalies.sql`, `variance.py` | `tests/test_known_anomalies.py` | AC-REQ-010 (TODO) | known daily spike detected | window is 28 rows, not days; department only; no alert outside the monthly report | FOCUS use cases | Calendar-day baseline; anomaly alerts |
+| REQ-011 | Cloud and AI/LLM Spend Analysis | Cloud and AI platform spend, tokens when reliable | P1 | In Progress | `sql/raw/create_log_tables.sql` (`llm_usage`), `mart_llm_usage_monthly.sql`, `llm_usage.py` | `tests/test_llm_usage.py` | AC-REQ-011 (TODO) | E1 | own LLM spend only; AI services in the bill not analysed | OpenCost (OpenAI plugin) | AI service-category mart from FOCUS rows |
+| REQ-013 | Stakeholder Notifications | Notify on report and material anomalies | P1 | Implemented | `src/finops_reporter/notify.py` | none for delivery | AC-REQ-013 (TODO) | dry runs only | never delivered for real; no retry; no dedupe; no owner routing | OpenOps | Retry, dedupe key, owners |
+| REQ-014 | Workflow Automation and Scheduling | Scheduled workflows on GitHub Actions | P1 | Implemented | `.github/workflows/monthly_report.yml` | none | AC-REQ-014 (TODO) | none (no run history inspected) | monthly not weekly; pip not uv | OpenOps | Weekly schedule after M1 |
+| REQ-015 | Workflow Monitoring | Status, failures, freshness, metrics | P1 | In Progress | `pipeline.py` (`runs/run_<id>.json`), `notify.send_alert`, check 06 | none | AC-REQ-015 (TODO) | E2-E5 run logs written | no per-step status or duration; freshness only via month completeness | OpenOps, OpenCost | Per-step run log |
+| REQ-016 | Error Handling and Recovery | Logging, retries, duplicate prevention, recovery | P1 | In Progress | `pipeline.py`, `verify.py`, `llm_usage.py`, `docs/runbook.md` | `tests/test_known_anomalies.py::test_pipeline_end_to_end`, `tests/test_verify.py` | AC-REQ-016 (TODO) | E4, E5 drills | no delivery retry; no notification dedupe; no resume from a step | OpenOps | Delivery retry policy, dedupe |
+| REQ-018 | Looker Studio Integration | Reporting-ready datasets | P1 | Implemented | `sql/marts/*`, `docs/looker_studio.md` | none | AC-REQ-018 (TODO) | none (no dashboard) | dashboard not built; marts on DuckDB only | none | After BigQuery run |
+| REQ-020 | API and JSON Integration | Structured integrations (JSON) | P1 | In Progress | `pipeline.py` (`report_<month>.json`, `run_<id>.json`) | none for shape | AC-REQ-020 (TODO) | E2, E3 JSON files | no documented or versioned JSON schema; no API | OpenOps | JSON schema files and tests |
+| REQ-017 | Cost Forecasting | Baseline forecasts | P2 | Not Started | none | none | AC-REQ-017 (TODO) | grep finds no forecast code | everything | FOCUS use cases | Milestone 3 |
+| REQ-019 | Cloudability-format Data Import | Cloudability CSV import; no live API | P2 | Not Started | none | none | AC-REQ-019 (TODO) | none | everything | OpenOps (Cloudability block, reference only) | Milestone 3 |
+| NFR-001 | Unit and Integration Testing | Unit tests without BigQuery; integration manual | NFR | In Progress | `tests/`, `tests/unit/`, `.github/workflows/ci.yml` | 11 files | AC-NFR-001-1..3 | E1 | `tests/integration/` empty; no `evals/` | OpenCost (test patterns) | Each REQ adds AC-cited tests |
+| NFR-002 | Access Control and Security | Least privilege, no committed secrets | NFR | Implemented | `scripts/setup_gcp_wif.sh`, `.gitignore`, `.env.example`, `config.py` | none | AC-NFR-002-1..3 | safety check: no secrets tracked | WIF never exercised (no BigQuery run); `GOOGLE_APPLICATION_CREDENTIALS` in `.env.example` | OpenOps (redaction) | Document local-only key use; log redaction |
+| NFR-003 | Responsible AI | Grounded output, no invented amounts | NFR | Implemented | `verify.py`, `summarize.py`, `llm_usage.py`, prompt | `tests/test_verify.py`, `tests/test_summarize.py` | AC-NFR-003-1..4 | E4, E5 | no hypotheses separation; no evals; real model unmeasured | OpenOps, OpenCost (contrast) | Evals in REQ-012 |
+| NFR-004 | Documentation and Runbooks | Architecture, workflows, setup, testing, monitoring, recovery | NFR | Implemented | `README.md`, `docs/*.md` | none | AC-NFR-004-1..2 | runbook drills cite real logs | no ADRs; docs describe `finops_reporter` | none | Update docs per REQ |
+
+## ID mapping
+
+* **REQ-021 -> NFR-001** (Unit and Integration Testing), **REQ-022 ->
+  NFR-002** (Access Control and Security), **REQ-023 -> NFR-003**
+  (Responsible AI), **REQ-024 -> NFR-004** (Documentation and Runbooks).
+* First-draft area IDs (ING-, ALC-, VAR-, AI-, RPT-, OPS-, ENG-) map to these
+  IDs in the PRD section "Superseded: first draft requirement IDs".
+
+---
+
+## Superseded: revision of 2026-12-12 (first REQ-ID matrix)
+
+Its single status column marked every row Not Started, because it counted
+only code in `src/variancelens/`. Replaced by the table above, which records
+the existing capability and its evidence separately from the Definition of
+Done.
+
+## Superseded: first-draft matrix (2026-12-12)
+
+Kept for traceability. Its IDs and Met / Partial / Gap status describe the
+`finops_reporter` code and are replaced by the table above.
+
+## Requirements matrix
+
+Traces every requirement in the [PRD](PRD.md) to its benchmark source, the
+code that implements it today, how it is verified, and its status.
+
+Status: **Met** (implemented and tested), **Partial**, **Gap** (not
+implemented). Status reflects commit `0d19c33` on `feat/real-gcp-focus-data`.
+Paths are today's; after ENG-01 they move under `src/variancelens/`.
+
+| ID | Pri | Benchmark | Implemented in | Verified by | Status |
+|---|---|---|---|---|---|
+| ING-01 | Must | FOCUS 1.0 | `load.py`, `sql/staging/stg_focus_billing.sql` | `tests/test_focus_gcp_source.py`, check 01 | Met |
+| ING-02 | Must | FOCUS §2 | `sql/staging/stg_gcp_billing.sql` | `tests/test_known_anomalies.py` (synthetic export), check 04 | Met |
+| ING-03 | Must | FOCUS §1, §2 | none (1.0 columns only) | none | Gap |
+| ING-04 | Must | FOCUS §6 | `load.py` (`load_manifest`), `variance.py` (`data_source`, `coverage`) | report header | Partial: no FOCUS version |
+| ING-05 | Must | layout | none (demo data is generated, 496 MB download) | none | Gap |
+| ING-06 | Could | OpenCost §5 | none | none | Gap |
+| ALC-01 | Must | OpenCost §4 | `allocate.py`, `config/allocation_rules.yaml` | `tests/test_allocate.py` | Met |
+| ALC-02 | Must | OpenCost §8 | `mart_cost_allocated.sql` | check 05 | Met |
+| ALC-03 | Should | OpenCost §2 | `mart_department_monthly.sql` (one pool, proportional) | `tests/test_allocate.py` | Partial |
+| ALC-04 | Should | OpenCost §9 | `mart_unallocated.sql` (after only) | report | Partial |
+| ALC-05 | Should | FOCUS §2 | none | none | Gap |
+| ALC-06 | Could | OpenCost §2 | none | none | Gap |
+| VAR-01 | Must | FOCUS use cases | `mart_budget_variance.sql`, `variance.py`, `config/thresholds.yaml` | `tests/test_variance.py`, `tests/test_known_anomalies.py` | Met |
+| VAR-02 | Must | FOCUS use cases | `mart_variance_drivers.sql` | `tests/test_variance.py` | Met |
+| VAR-03 | Must | FOCUS §3 | EffectiveCost hard-coded in marts | none | Gap |
+| VAR-04 | Must | FOCUS §3 | ChargeClass not read | none | Gap |
+| VAR-05 | Must | code review | `mart_daily_anomalies.sql` uses `ROWS BETWEEN 28 PRECEDING` | none | Partial |
+| VAR-06 | Should | FOCUS §2 | none | none | Gap |
+| VAR-07 | Should | FOCUS use cases | none | none | Gap |
+| VAR-08 | Could | FOCUS use cases | department only | none | Gap |
+| AI-01 | Must | OpenCost §7 (contrast) | `variance.py` facts, `summarize.py` | `tests/test_summarize.py::test_no_identifiers_sent_to_llm` | Met |
+| AI-02 | Must | OpenOps §5 (contrast) | `verify.py` | `tests/test_verify.py`, `offline-faulty` drill | Met |
+| AI-03 | Must | OpenOps §5 (contrast) | `llm_usage.py` | `tests/test_llm_usage.py` | Met |
+| AI-04 | Must | none | `prompts/variance_summary.md`, `verify.py` | `tests/test_verify.py` | Met |
+| AI-05 | Must | layout | none (`verify.py` result per run only) | none | Gap |
+| RPT-01 | Must | OpenOps §4 | `report.py`, `notify.py` | `tests/test_focus_gcp_source.py::test_offline_commentary_verifies_and_report_labels_source`, dry run | Met |
+| RPT-02 | Should | OpenOps §3 | none | none | Gap |
+| RPT-03 | Should | OpenOps §2 | none | none | Gap |
+| RPT-04 | Should | OpenOps §3 | none (`ai_summaries` logs runs, not findings) | none | Gap |
+| RPT-05 | Could | OpenOps §8 | none | none | Gap |
+| RPT-06 | Could | OpenOps §2 | none | none | Gap |
+| OPS-01 | Must | none in references | `quality.py`, `sql/checks/` | `tests/test_quality.py` | Met |
+| OPS-02 | Must | none | `pipeline.py`, `notify.send_alert` | `tests/test_known_anomalies.py::test_pipeline_end_to_end`, runbook drills | Met |
+| OPS-03 | Should | OpenOps §2 | `runs/run_<id>.json` (whole run) | none | Partial |
+| OPS-04 | Could | OpenOps §2 | none | none | Gap |
+| OPS-05 | Should | FOCUS §5 | `scripts/run_focus_validator.py` on 1.0.0 | CI | Partial |
+| ENG-01 | Must | layout | `src/finops_reporter/` flat | none | Gap |
+| ENG-02 | Must | layout | none | none | Gap |
+| ENG-03 | Must | layout | none | none | Gap |
+| ENG-04 | Must | layout | none | none | Gap |
+| ENG-05 | Must | layout | `tests/` flat | none | Gap |
+| ENG-06 | Must | layout | `docs/architecture.md`, `docs/runbook.md` (single files) | none | Partial |
+| ENG-07 | Should | layout | README has positioning and quick start, no screenshot | none | Partial |
+| ENG-08 | Must | none | `warehouse.py` dialects | `tests/test_bigquery_sql.py` | Met |
+| ENG-09 | Must | none | offline models, DuckDB | CI | Met |
+
+### Totals
+
+| Status | Must | Should | Could | All |
+|---|---|---|---|---|
+| Met | 15 | 0 | 0 | 15 |
+| Partial | 3 | 5 | 0 | 8 |
+| Gap | 10 | 6 | 6 | 22 |
+| **All** | 28 | 11 | 6 | 45 |
+

@@ -1,0 +1,430 @@
+# Acceptance criteria
+
+Step G of the development workflow, with the
+[implementation plan](IMPLEMENTATION_PLAN.md). Each criterion has an ID
+`AC-<REQ or NFR ID>-<n>`; the test that proves it cites that ID in its name
+or docstring, and the [matrix](REQUIREMENTS_MATRIX.md) links to it.
+
+Revised 2026-12-12. P0 criteria are final; P1 and P2 are stubs to be written
+before their milestone starts. The first draft is kept below under
+"Superseded".
+
+Format: **Given** a state, **when** an action, **then** an observable result.
+Unless marked *(integration)*, a criterion is proved by a unit test that needs
+no BigQuery credentials, network or API key (decision 4).
+
+## P0: Milestone 1
+
+### REQ-001 Cloud Billing Ingestion
+
+* **AC-REQ-001-1** Given the billing files in `data/sample/`, when ingestion
+  runs, then the raw table has exactly as many rows as the files and the sum
+  of BilledCost and EffectiveCost equals the files' sums (values unchanged).
+* **AC-REQ-001-2** Given a missing or empty sample file, when ingestion runs,
+  then it raises an error that names the file and the command that creates
+  it, and loads nothing.
+* **AC-REQ-001-3** When ingestion runs twice, then the raw tables are
+  identical after each run (replace, not append).
+* **AC-REQ-001-4** Then a load manifest records data source, file, row count
+  and load time for each raw table.
+
+### REQ-002 FOCUS Data Standardization
+
+* **AC-REQ-002-1** Given FOCUS files and a GCP native export, when staging
+  runs, then one table holds both with the documented FOCUS 1.2-shaped
+  columns and types; per source, staged BilledCost equals raw BilledCost (for
+  the GCP export: `cost` plus credits) and staged EffectiveCost equals raw
+  EffectiveCost, within 0.01.
+* **AC-REQ-002-2** Given ChargeCategory values in any letter case (e.g.
+  `usage`), then staging maps them to the five FOCUS values and the raw value
+  is kept unchanged in the raw table; values outside the five are reported by
+  a warn check.
+* **AC-REQ-002-3** Given a FOCUS 1.3+ file without ProviderName, then the
+  provider is taken from ServiceProviderName and staging does not fail.
+* **AC-REQ-002-4** Given the `data/sample/` record types (FOCUS_ANALYSIS.md
+  §6), then the cost-semantics checks pass: EffectiveCost = BilledCost for
+  Credit and Tax rows, EffectiveCost = 0 for commitment Purchase rows,
+  ContractedCost = ListCost where no negotiated rate applies, and the sum of
+  EffectiveCost equals the sum of BilledCost over each commitment's covering
+  and covered rows; a sample row that breaks one rule makes the named check
+  fail.
+
+### REQ-003 BigQuery Integration
+
+* **AC-REQ-003-1** Every SQL file under `sql/` renders and parses as BigQuery
+  SQL, and none contains INSERT, UPDATE, DELETE or MERGE (static test).
+* **AC-REQ-003-2** With a fake BigQuery client, loading a table calls a load
+  job (`load_table_from_dataframe` or `load_table_from_file`) with
+  `WRITE_TRUNCATE`, and never a streaming insert (`insert_rows*`).
+* **AC-REQ-003-3** Project ID and dataset come from settings
+  (`GCP_PROJECT_ID`, `BQ_DATASET`); no dataset name is hard-coded in SQL or
+  Python.
+* **AC-REQ-003-4** *(integration, manual)* In a BigQuery sandbox project,
+  `make rebuild` run twice produces identical table lists, row counts and
+  cost totals.
+
+### REQ-004 SQL Data Transformation
+
+* **AC-REQ-004-1** Every staging and mart file is a `CREATE OR REPLACE TABLE
+  ... AS SELECT` or `CREATE OR REPLACE VIEW`, is listed in the model registry
+  in dependency order, and the registry covers every file.
+* **AC-REQ-004-2** Given the hand-checkable fixture, when the models run on
+  the local test engine, then department-month totals equal the values
+  worked out by hand in the test.
+* **AC-REQ-004-3** When the models run twice, then every table has the same
+  row count and totals.
+
+### REQ-005 Data Quality Validation
+
+* **AC-REQ-005-1** Every check returns exactly one row with `check_name`,
+  `severity` (`error` or `warn`), `passed`, `observed`, `expected`, `detail`.
+* **AC-REQ-005-2** Given a NULL in a key field (e.g. ServiceName), then the
+  not-null check fails with severity `error` and the pipeline exits with
+  code 2 without producing a report.
+* **AC-REQ-005-3** Given a charge dated outside its billing period, then the
+  date check fails and `observed` states the number of rows.
+* **AC-REQ-005-4** Given the same sample file loaded twice into one run
+  (duplicate ingestion), then the duplicate rows are detected by line
+  identity and reported; given two different rows with equal amounts and no
+  ResourceId, then both are kept.
+
+### REQ-006 Cost Reconciliation
+
+* **AC-REQ-006-1** For every billing month, and separately for BilledCost
+  and EffectiveCost (never summed together, one currency), the raw total, the
+  staged total, the sum of allocated cost and the sum of department totals
+  (after shared redistribution) agree within 0.01, and the line count is
+  unchanged.
+* **AC-REQ-006-2** Given one line deliberately dropped from allocation, then
+  the reconciliation check fails with severity `error` and `observed` shows
+  the difference.
+* **AC-REQ-006-3** The report's grand total equals the staged total within
+  0.01.
+
+### REQ-007 Cost Allocation
+
+* **AC-REQ-007-1** Given ordered rules where two match a line, then the
+  first wins; each line has exactly one department, the rule name and the
+  rules version.
+* **AC-REQ-007-2** Given a line no rule matches, then it is assigned to
+  `Unallocated`, receives no shared cost, and its share of total is
+  reported.
+* **AC-REQ-007-3** Given a shared pool of $90 and direct costs of $100,
+  $200 and $300, then the departments receive $15, $30 and $45 (by hand).
+* **AC-REQ-007-4** Given a rule with an unknown department or field, then
+  loading the rules raises `RuleError` naming the rule.
+
+### REQ-009 Variance Analysis
+
+* **AC-REQ-009-1** Given actual $1,150 and budget $1,000, then variance is
+  $150.00 and 15.0%, matching the hand calculation, and the facts and report
+  name the cost metric used (effective or billed cost).
+* **AC-REQ-009-2** Given this month $1,200 and last month $1,000, then the
+  month-over-month change is $200.00 and 20.0%. Given a department with cost
+  in 2026-09 and 2026-11 but none in 2026-10, then the 2026-11 prior-month
+  cost is $0.00 (2026-10), not the 2026-09 amount. Given no earlier month in
+  the data, the comparison is reported as unavailable with the reason.
+* **AC-REQ-009-3** A department is flagged only when both the percentage and
+  the dollar threshold are met (e.g. 10% and $500): 12% / $300 is not
+  flagged, 12% / $600 is.
+* **AC-REQ-009-4** Given a period length (e.g. quarter) and two periods,
+  then period-over-period absolute and percentage change and the top cost
+  drivers (largest absolute change by service) equal the hand-calculated
+  values.
+
+### REQ-012 LLM-assisted Variance Summary
+
+* **AC-REQ-012-1** The facts JSON sent to the model contains only aggregates
+  and names: no account IDs, resource IDs, raw billing lines or tags.
+* **AC-REQ-012-2** Given commentary with a number that is not within 0.5% of
+  a number in the facts, then verification fails, the model is retried once
+  with feedback, and if it fails again the data-only report is produced and
+  an alert is sent.
+* **AC-REQ-012-3** The summary has separate fields for observed drivers
+  (each must name a driver present in the facts) and hypotheses (each
+  labelled as needing confirmation by the budget owner); a driver that is not
+  in the facts fails verification, and hypotheses are rendered under a
+  distinct heading in the report.
+* **AC-REQ-012-4** With the offline model, every case in `evals/` passes
+  (numbers matched, flagged findings covered, causes only from SQL drivers).
+
+## NFR: apply to every REQ
+
+### NFR-001 Testing
+
+* **AC-NFR-001-1** `make test` passes with no BigQuery credentials, no
+  network and no API keys.
+* **AC-NFR-001-2** Every AC of a Done REQ is cited by at least one test.
+* **AC-NFR-001-3** `make lint` (ruff) passes on `src/variancelens` and
+  `tests/unit`.
+
+### NFR-002 Access Control & Security
+
+* **AC-NFR-002-1** `git ls-files` lists no `.env`, `.agent/` file or
+  service-account key.
+* **AC-NFR-002-2** The service account has only BigQuery Job User on the
+  project and Data Editor on the VarianceLens datasets (documented in the
+  architecture overview).
+* **AC-NFR-002-3** Secrets reach CI only through GitHub Secrets; `.env.example`
+  holds names with empty secret values.
+
+### NFR-003 Responsible AI
+
+* **AC-NFR-003-1** No report figure is produced by the LLM: every number in
+  sent commentary matches a SQL or Python figure (AC-REQ-012-2).
+* **AC-NFR-003-2** Each LLM call logs model, prompt version, input hash,
+  tokens and USD cost.
+* **AC-NFR-003-3** Causes in the commentary come only from SQL drivers; an
+  unexplained variance says it needs the budget owner's confirmation.
+* **AC-NFR-003-4** Given a run whose token or USD cap would be exceeded,
+  then no call is made, the refusal is logged, and the data-only report is
+  produced.
+
+### NFR-004 Documentation & Runbooks
+
+* **AC-NFR-004-1** Each REQ marked Done has its behaviour in the docs and,
+  if it adds a failure mode, a runbook entry with symptom, cause, fix.
+* **AC-NFR-004-2** The README quick start runs as written on a fresh clone.
+
+## P1: Milestone 2 (stubs)
+
+* **AC-REQ-008** Showback Reporting: TODO.
+* **AC-REQ-010** Anomaly Detection: TODO (include the calendar-day baseline,
+  first-draft VAR-05).
+* **AC-REQ-011** AI/LLM Spend Analysis: TODO.
+* **AC-REQ-013** Stakeholder Notifications: TODO.
+* **AC-REQ-014** Workflow Automation: TODO.
+* **AC-REQ-015** Workflow Monitoring: TODO.
+* **AC-REQ-016** Error Handling & Recovery: TODO.
+* **AC-REQ-018** Looker Studio Integration: TODO.
+* **AC-REQ-020** API & JSON Integration: TODO.
+
+## P2: Milestone 3 (stubs)
+
+* **AC-REQ-017** Cost Forecasting: TODO (first-draft VAR-07 criteria below
+  are a starting point).
+* **AC-REQ-019** Cloudability-format CSV import: TODO.
+
+---
+
+## Superseded: first-draft criteria (2026-12-12)
+
+Organised by the first-draft milestones and IDs (see the PRD mapping). Kept
+as input for the P1 and P2 stubs above; Docker criteria (ENG-03) move to
+Milestone 3.
+
+## Acceptance criteria
+
+Step G of the development workflow, with the
+[implementation plan](IMPLEMENTATION_PLAN.md). A requirement is accepted
+when every criterion below passes and is covered by the named automated
+check. Requirements already Met keep their existing tests as criteria.
+
+### Definition of done (every milestone)
+
+1. `pytest -q` passes; skipped tests are listed in the PR with the reason
+   (a green run without generated data is not a full run).
+2. `make lint` is clean (from M0 on).
+3. End-to-end on DuckDB: `--no-notify`, then `--skip-load --no-notify
+   --model offline-flaky`, both exit 0; the generated report is read.
+4. `tests/integration/test_known_anomalies.py`: 5 of 5 detected, 0 false
+   alerts in 2026-08.
+5. FOCUS validator passes when staging or export columns changed.
+6. Changed config and prompt files have a bumped `version`.
+7. `CHANGELOG.md` has a line; docs updated for user-visible changes.
+8. No invariant in `AGENTS.md` is broken; the PR lists the ones it touches.
+
+Format: **Given** a state, **when** an action, **then** an observable result.
+"Check" names the automated test or command that proves it.
+
+---
+
+### M0. Restructure
+
+**ENG-01 package layout**
+* Given the repo after M0, when `grep -rn finops_reporter --include=*.py
+  --include=*.yml --include=*.toml --include=*.md .` runs, then the only
+  hits are in `CHANGELOG.md`.
+* When `python -m variancelens --data-source synthetic-demo --month 2026-11
+  --no-notify` runs, then it exits 0 and `outputs/report_2026-11.md` equals
+  the pre-move report byte for byte, except for run IDs and timestamps.
+* Check: CI pipeline step; a diff of both reports, recorded in the PR.
+
+**ENG-05 test split**
+* Given the pre-move pass/skip counts, when `pytest -q` runs after the
+  move, then the counts are identical.
+* When `pytest tests/unit` runs on a clone with no generated data, then
+  nothing is skipped and no file under `data/` is read.
+* Check: CI; `pytest tests/unit -q` in the PR description.
+
+**ENG-02 Makefile**
+* When `make setup`, `make test`, `make lint`, `make run`, `make demo` run on
+  a fresh clone (after `make setup`), then each exits 0 (`make run` needs the
+  GCP extract and says so if it is missing).
+
+**ENG-03 container**
+* Given no `.env` and no credentials, when `docker compose run --rm
+  variancelens` runs, then it exits 0 and writes a report to the mounted
+  `outputs/`.
+* When the image is inspected, then it contains no `.env`, key file or
+  webhook URL.
+
+**ENG-04 lint**
+* When CI runs, then `ruff check` and `ruff format --check` pass; a
+  deliberately unused import makes CI fail.
+
+**ENG-06 docs**
+* Then `docs/architecture/OVERVIEW.md`, four ADRs in
+  `docs/architecture/adr/` (status, context, decision, consequences) and
+  `docs/runbooks/` exist; `docs/architecture.md` and `docs/runbook.md` are
+  gone; no Markdown link points to a missing file.
+* Check: a link checker script in `scripts/` run in CI.
+
+### M1. Committed sample data
+
+**ING-05 sample**
+* Given a fresh clone with no downloads, when `make demo` runs, then it
+  exits 0 and the report says `[sample demo data]` and flags the one injected
+  anomaly.
+* Then `data/sample/` is under 1 MB and regenerating it with the script and
+  seed produces identical files.
+* Check: `tests/integration/test_sample_source.py`, `tests/unit/test_sample_size.py`.
+
+**ENG-07 README**
+* Then the README's first paragraph is one sentence of positioning, it shows
+  a screenshot of a report produced from `data/sample/`, and the quick start
+  is at most three commands.
+
+### M2. Correct numbers on real FOCUS data
+
+**ING-03 FOCUS 1.1 to 1.5**
+* Given fixtures for FOCUS 1.0, 1.3 and 1.5 (1.5 without ProviderName), when
+  each is loaded, then staging succeeds, `provider_name` is filled from
+  ServiceProviderName where ProviderName is absent, and a `provider` rule
+  matches the same lines in all three.
+* Check: `tests/unit/test_focus_versions.py`.
+
+**ING-04 version recorded**
+* When a fixture is loaded, then `load_manifest.focus_version`, the facts
+  `data_source.focus_version` and the report header all show the detected
+  version.
+* Check: same file.
+
+**VAR-04 corrections**
+* Given `tiny_wh` with a Correction row of -$400 for department Data in the
+  report month, when the marts run, then Data's actual cost for variance
+  excludes it, `mart_corrections` shows -$400 for Data, the report has a
+  corrections section showing -$400.00 (as `report.py` formats negatives),
+  and check 05 still reconciles to the cent including the row.
+* Check: `tests/unit/test_corrections.py` (expected values by hand).
+
+**VAR-03 cost metric**
+* Given `cost_metric: billed_cost`, when the `focus-gcp` month runs, then the
+  headline total is $3.11 and names "billed cost"; with `effective_cost` it
+  is $0.00 and names "effective cost".
+* Given a value outside the whitelist, then config loading raises a
+  `ValueError` naming the allowed values, before any SQL runs.
+* Check: `tests/unit/test_cost_metric.py`, `tests/integration/test_focus_gcp_source.py`.
+
+**VAR-05 calendar window**
+* Given a department with cost on day 1, nothing for 40 days, then a spike,
+  when anomalies are computed, then the spike's baseline covers only the 28
+  calendar days before it (all zero-filled), not day 1.
+* Check: `tests/unit/test_daily_anomalies.py`; `test_bigquery_dialect_macros`
+  covers `date_spine`.
+
+**Prompt and verification**
+* The prompt version is bumped; `--model offline-faulty` still produces the
+  data-only report plus an alert; `--model offline` verifies N/N numbers.
+
+### M3. Commentary evals
+
+**AI-05**
+* When `make eval MODEL=offline` runs, then it scores every case in
+  `evals/cases/`, writes `evals/results/<run>.json`, and exits non-zero if
+  any metric is below `evals/thresholds.yaml`.
+* Given a case whose expected findings include one the commentary omits
+  (via `offline-faulty`), then the coverage metric drops and the run fails.
+* No eval sends account IDs, resource IDs or tags to a model (reuses the
+  identifier test on every case).
+* A real-model run respects the token and USD caps and records model,
+  prompt version and cost in the results file.
+* Check: CI step `make eval MODEL=offline`; `tests/unit/test_evals.py`.
+
+### M4. focus-validator 2.x
+
+**OPS-05**
+* When CI runs the validator, then focus-validator 2.3.0 reports no failures
+  on the exported synthetic data and on each M2 fixture it supports.
+* Every remaining entry in `config/focus_validator_overrides.yaml` has a
+  reason that names the 2.x rule ID.
+
+### M5. Allocation fidelity
+
+**ALC-03 pools**
+* Given `tiny_wh` with a $90 pool and three departments with direct cost
+  $100 / $200 / $300, then `even` gives $30 each, `proportional` gives $15 /
+  $30 / $45, and `fixed` 50/30/20 gives $45 / $27 / $18 (by hand).
+* In every case the month total equals the source total to the cent.
+* Given weights summing to 99, then `allocate.py` raises `RuleError` naming
+  the pool.
+* Check: `tests/unit/test_allocate.py`, check 05, new pool check.
+
+**ALC-04 before and after**
+* The report and facts show each pool's total before distribution, each
+  department's direct, shared-received and total cost, and the unallocated
+  line; the shared-received column sums to the pool totals.
+
+**ALC-05 provider allocation**
+* Given rows with AllocatedMethodId set, then they are excluded from our
+  pools, allocated on their Allocated* tags, and a warn check reports their
+  count; the total still reconciles.
+* An ADR records the FOCUS 1.3 rule this follows.
+
+### M6. Follow-up and run log
+
+**RPT-02 owners**
+* Given `config/owners.yaml`, when Data is flagged, then the report and
+  Slack text name Data's owner; the facts JSON holds the owner name but no
+  email or Slack ID.
+* Given a flagged department without an owner, then a warn check fails and
+  the report says "owner not set".
+
+**RPT-04 findings ledger**
+* Given Data was flagged in 2026-10 and not resolved, when 2026-11 runs, then
+  the report lists it under "Still open from earlier months".
+* When `findings set ... --status explained --note "planned migration"` runs,
+  then a new row is appended (no row is updated) and the next report shows it
+  as explained with the note.
+* Given a finding snoozed until 2027-01-01, then 2026-12 does not re-alert it.
+* Running the same month twice does not create a second `open` event.
+* Check: `tests/unit/test_findings_ledger.py` on DuckDB; no DML in pipeline SQL.
+
+**RPT-03 approval gate**
+* Given `REPORT_APPROVAL=true`, when the monthly workflow runs, then nothing
+  is sent until a required reviewer approves the `report-approval`
+  environment, and the delivered report is the drafted one (facts hash
+  matches).
+* Given a report whose status is not `verified` or `data_only`, then
+  `deliver` refuses with exit 1 and an alert.
+* Given `REPORT_APPROVAL` unset, then behaviour is unchanged.
+
+**OPS-03 run log**
+* Then `runs/run_<id>.json` has a `steps` list with name, status, start and
+  duration for each executed step; all pre-existing keys are unchanged.
+* When `--resume-from commentary` runs after a successful run, then load,
+  staging, marts and checks are not re-executed and the report is
+  regenerated.
+
+### M7. Analysis depth
+
+**VAR-07 forecast**
+* Given `tiny_wh` with 10 days of a 30-day month at $100/day and a $2,500
+  budget, then the run-rate forecast is $3,000 and the department is flagged
+  as forecast over budget by $500 (20.0%).
+* Given a complete month, then no forecast is produced and the facts say so.
+
+**VAR-06 subcategory drivers**
+* Given `drivers.group_by: subcategory` and rows with ServiceSubcategory,
+  then drivers are named by subcategory; rows without it fall back to the
+  service name.
