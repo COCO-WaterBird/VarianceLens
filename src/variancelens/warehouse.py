@@ -27,7 +27,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
-from .config import DEFAULT_DATASET, SQL_DIR, Settings
+from .config import DEFAULT_DATASET, RECONCILIATION_TOLERANCE, SQL_DIR, Settings
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -60,6 +60,10 @@ class Dialect:
         """``YYYY-MM`` of a UTC timestamp."""
         raise NotImplementedError
 
+    def money_str(self, money_expr: str) -> str:
+        """An amount as text with exactly two decimals (``-0.01``, ``1601.35``), for check output."""
+        raise NotImplementedError
+
 
 class DuckDBDialect(Dialect):
     name = "duckdb"
@@ -77,12 +81,19 @@ class DuckDBDialect(Dialect):
     def month_str(self, timestamp_expr: str) -> str:
         return f"strftime({timestamp_expr}, '%Y-%m')"  # the connection's time zone is UTC
 
+    def money_str(self, money_expr: str) -> str:
+        return f"CAST(CAST(ROUND({money_expr}, 2) AS DECIMAL(38, 2)) AS VARCHAR)"
+
 
 class BigQueryDialect(Dialect):
     name = "bigquery"
 
     def month_str(self, timestamp_expr: str) -> str:
         return f"FORMAT_TIMESTAMP('%Y-%m', {timestamp_expr}, 'UTC')"
+
+    def money_str(self, money_expr: str) -> str:
+        # ROUND keeps NUMERIC exact; FORMAT %f then prints the two decimals without a float detour.
+        return f"FORMAT('%.2f', ROUND({money_expr}, 2))"
 
 
 def render_sql(template: str, dialect: Dialect, dataset: str, sql_dir: Path = SQL_DIR, **context: Any) -> str:
@@ -98,6 +109,8 @@ def render_sql(template: str, dialect: Dialect, dataset: str, sql_dir: Path = SQ
         "BOOL": dialect.BOOL,
         "lit": dialect.literal,
         "month_str": dialect.month_str,
+        "money_str": dialect.money_str,
+        "TOLERANCE": RECONCILIATION_TOLERANCE,
     }
     ctx.update(context)
     return env.get_template(template).render(**ctx).strip().rstrip(";")

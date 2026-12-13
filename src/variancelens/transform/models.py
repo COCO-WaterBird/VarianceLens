@@ -43,6 +43,12 @@ MODELS: tuple[Model, ...] = (
         staging_context,
     ),
     Model("mart_cost_monthly", "variancelens/marts/mart_cost_monthly.sql", ("stg_billing",)),
+    # Last: it totals every layer above (REQ-006); later layers are added to it.
+    Model(
+        "mart_reconciliation",
+        "variancelens/marts/mart_reconciliation.sql",
+        ("raw_focus_billing", "raw_gcp_billing_export", "stg_billing", "mart_cost_monthly"),
+    ),
 )
 
 

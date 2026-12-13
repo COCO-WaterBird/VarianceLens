@@ -215,10 +215,15 @@ def test_many_small_amounts_sum_exactly(tmp_path: Path) -> None:
 
 
 def table_fingerprint(wh: DuckDBWarehouse) -> dict[str, tuple]:
-    return {
-        m.name: tuple(wh.query(f"SELECT COUNT(*), SUM(billed_cost), SUM(effective_cost) FROM {wh.table(m.name)}")[0])
-        for m in MODELS
-    }
+    def metrics(name: str) -> str:
+        if name == "mart_reconciliation":  # long format: one amount per cost metric
+            return (
+                "SUM(CASE WHEN cost_metric = 'BilledCost' THEN amount END), "
+                "SUM(CASE WHEN cost_metric = 'EffectiveCost' THEN amount END)"
+            )
+        return "SUM(billed_cost), SUM(effective_cost)"
+
+    return {m.name: tuple(wh.query(f"SELECT COUNT(*), {metrics(m.name)} FROM {wh.table(m.name)}")[0]) for m in MODELS}
 
 
 def test_models_run_twice_give_same_counts_and_totals_ac_req_004_3() -> None:
@@ -233,6 +238,8 @@ def test_models_run_twice_give_same_counts_and_totals_ac_req_004_3() -> None:
     assert first == second
     assert first["stg_billing"] == (663, Decimal("17035.18"), Decimal("17035.18"))
     assert first["mart_cost_monthly"][1:] == first["stg_billing"][1:]
+    # three layers (raw, staged, mart_cost_monthly), each carrying the full total once per metric
+    assert first["mart_reconciliation"] == (48, Decimal("51105.54"), Decimal("51105.54"))
 
 
 def test_render_model_uses_raw_columns() -> None:
