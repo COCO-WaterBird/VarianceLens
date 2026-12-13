@@ -4,6 +4,17 @@ One line per change or fix. Newest first.
 
 ## 2026-12-12
 
+- Data: default input is now the 115 Google Cloud rows of the official FOCUS 1.0 full sample (`focus_data_table.csv.gz`, SHA-256 checked, streamed, values unchanged); the 12-month synthetic set is the explicit `--data-source synthetic-demo` mode. Reports print the data source and covered dates; demo reports carry `[synthetic demo data]` in the subject.
+- Real-data mode: no budget or history is mixed in. Budget variance, month-over-month, drivers, daily spikes, unallocated share and full-month coverage are marked unavailable with a reason (facts `availability`, report section "Not available for this data"). BilledCost is shown next to EffectiveCost, never in its place.
+- Fix: staging de-duplication keyed on the charge *day*, which silently merged distinct hourly lines (11 of the 115 real GCP rows). Key is now the charge period start timestamp plus the source's line `Id`: five line pairs differ only in `Id` (with the timestamp alone, 5 lines and 0.057214 USD billed were still dropped).
+- New warning checks: 08 `focus_value_conformance` (real GCP rows say ChargeCategory `usage` and ServiceCategory `GCP`) and 09 `duplicates_removed` (lines and billed cost dropped by de-duplication).
+- Check 01 now compares every raw table with `finops_raw.load_manifest` (written by each load) and requires only the tables the source must have. Check 06 blocks an incomplete month when it would be compared with a budget or an earlier month, and otherwise warns.
+- Staging matches the five FOCUS ChargeCategory values case-insensitively; the raw value is kept.
+- Fix: all-null text columns (e.g. SubAccountName in the GCP rows) were typed DOUBLE or DuckDB `NULL`; text columns are now loaded as strings.
+- Fix: `.env` values kept inline comments (`FINOPS_BACKEND=duckdb   # ...` from `.env.example` gave an invalid backend).
+- `--skip-load` reuses the loaded data source and refuses a different `--data-source`; `--month` defaults to the previous month if present in the data, else the latest month.
+- Prompt `variance_summary` 1.3.0: rules for unavailable analyses, billed vs effective cost, synthetic-data caveat. `thresholds.yaml` version 3: `daily_anomaly.min_baseline_days: 7`.
+- CI downloads the full sample once (cached extract, archive deleted) and runs the pipeline on both sources.
 - Initial version: load -> staging -> allocation -> marts -> checks -> variance -> LLM commentary -> verification -> report -> notify, on DuckDB and BigQuery.
 - Data: FOCUS 1.0 sample contains no GCP rows and anonymized amounts (~$101 total); amounts are synthetic and a GCP-native export is generated so the GCP -> FOCUS mapping is exercised. Documented in docs/data_dictionary.md.
 - Fix: DuckDB rejects `DATE_ADD(x, INTERVAL -1 DAY)`; added the `add_days` dialect macro (check 06).

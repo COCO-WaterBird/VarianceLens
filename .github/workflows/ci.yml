@@ -23,15 +23,20 @@ jobs:
       - name: Install
         run: pip install -e ".[dev,llm,bigquery]"
 
+      # Only the 115-row Google Cloud extract and the 10,000-row demo template
+      # are cached; the 496 MB archive is deleted after its SHA-256 is checked.
       - name: Cache FOCUS sample data
         uses: actions/cache@v4
         with:
-          path: data/raw
-          key: focus-sample-1.0-10000
+          path: |
+            data/raw/focus_gcp
+            data/raw/focus_sample_10000.csv
+          key: focus-1.0-gcp-c198cda74cbd-sample10000
 
-      - name: Download FOCUS sample + synthesize 12 months (fixed seed)
+      - name: Prepare data (real Google Cloud FOCUS rows; synthetic demo with fixed seed)
         run: |
-          python scripts/download_sample.py
+          python scripts/download_sample.py --delete-archive
+          python scripts/download_sample.py --dataset sample-10000
           python scripts/synthesize_history.py
 
       - name: Unit, data-quality and known-anomaly tests
@@ -39,7 +44,8 @@ jobs:
 
       - name: End-to-end pipeline (DuckDB, offline model, no notifications)
         run: |
-          python -m finops_reporter.pipeline --month 2026-11 --no-notify
+          python -m finops_reporter.pipeline --no-notify
+          python -m finops_reporter.pipeline --data-source synthetic-demo --month 2026-11 --no-notify
           python -m finops_reporter.pipeline --month 2026-11 --skip-load --no-notify --model offline-flaky
 
       - name: FOCUS validator (isolated environment)

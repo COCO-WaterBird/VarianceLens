@@ -1,12 +1,15 @@
 """Break the local DuckDB warehouse on purpose, to rehearse the runbook.
 
+Load the synthetic demo first (bad-dates changes its 2026-11 lines):
+    python -m finops_reporter.pipeline --data-source synthetic-demo --month 2026-11 --no-notify
+
     python scripts/simulate_failure.py drop-raw       # BigQuery sandbox table expiry
     python scripts/simulate_failure.py bad-dates      # late/mis-dated billing lines
 
 Then run the pipeline with --skip-load to see the failure, and follow
 docs/runbook.md to recover. The two LLM failures need no damage:
-    python -m finops_reporter.pipeline --month 2026-11 --model offline-faulty
-    LLM_MAX_TOKENS_PER_RUN=1000 python -m finops_reporter.pipeline --month 2026-11
+    python -m finops_reporter.pipeline --data-source synthetic-demo --month 2026-11 --model offline-faulty
+    LLM_MAX_TOKENS_PER_RUN=1000 python -m finops_reporter.pipeline --data-source synthetic-demo --month 2026-11
 
 Only the local DuckDB file is touched; this script refuses to run against BigQuery.
 """

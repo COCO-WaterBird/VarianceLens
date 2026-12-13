@@ -159,24 +159,55 @@ def _item(f: dict[str, Any]) -> dict[str, Any]:
             "explanation": expl, "recommended_action": action, "numbers": numbers}
 
 
+AVAILABILITY_NAMES = {
+    "budget_variance": "Budget comparison",
+    "month_over_month": "Month-over-month comparison",
+    "variance_drivers": "Service-level drivers",
+    "daily_anomalies": "Daily spike detection",
+    "unallocated_share": "Unallocated share of total",
+    "full_month": "Full-month coverage",
+}
+
+
+def unavailable(facts: dict[str, Any]) -> list[tuple[str, str]]:
+    """[(readable name, reason)] for every analysis the data cannot support."""
+    return [(AVAILABILITY_NAMES.get(k, k), v.get("reason") or "")
+            for k, v in (facts.get("availability") or {}).items() if not v.get("available", True)]
+
+
 def offline_summary(facts: dict[str, Any]) -> dict[str, Any]:
     t = facts["totals"]
     findings = facts["findings"]
-    over = t["total_variance_amount"] >= 0
-    lead = next((f for f in findings if f["kind"] == "over_budget"), None)
-    headline = (f"{facts['report_month']} cloud spend was {money(t['total_cost'])}; departments ran "
-                f"{money(t['total_variance_amount'])} ({pct(t['total_variance_pct'])}) "
-                f"{'over' if over else 'under'} budget")
-    headline += f", led by {lead['department']}." if lead else "."
+    month = facts["report_month"]
+    has_budget = t.get("total_variance_amount") is not None
+    headline = f"{month} cloud spend was {money(t['total_cost'])} in effective cost"
+    if t.get("total_billed_cost") is not None:
+        headline += f" ({money(t['total_billed_cost'])} billed)"
+    if has_budget:
+        over = t["total_variance_amount"] >= 0
+        lead = next((f for f in findings if f["kind"] == "over_budget"), None)
+        headline += (f"; departments ran {money(t['total_variance_amount'])} ({pct(t['total_variance_pct'])}) "
+                     f"{'over' if over else 'under'} budget")
+        headline += f", led by {lead['department']}." if lead else "."
+        overview = (f"Department spend was {money(t['departments_actual'])} against a combined budget of "
+                    f"{money(t['total_budget'])}. ")
+    else:
+        headline += "; no budget comparison is available."
+        overview = f"There is no budget for {month} in this data, so no budget variance is reported. "
     alerts = [f for f in findings if f["severity"] == "alert"]
-    overview = (f"Department spend was {money(t['departments_actual'])} against a combined budget of "
-                f"{money(t['total_budget'])}. ")
     overview += (f"{len(alerts)} item(s) need attention this month; each is listed below with its driver "
                  "and a recommended next step." if alerts else "No item crossed the alert thresholds.")
+    caveats = ["Department amounts are amortized effective cost; shared platform costs are spread "
+               "in proportion to each department's direct cost. Billed cost is what the provider "
+               "invoiced and is reported separately."]
+    if (facts.get("data_source") or {}).get("synthetic"):
+        caveats.append("All amounts are synthetic demo data, not real billing data.")
+    missing = unavailable(facts)
+    if missing:
+        caveats.append("Not available for this data: " + "; ".join(f"{n} ({r})" for n, r in missing) + ".")
     return {"headline": headline, "overview": overview,
             "items": [_item(f) for f in findings],
-            "data_caveats": ["Amounts are amortized effective cost; shared platform costs are spread "
-                             "in proportion to each department's direct cost."]}
+            "data_caveats": caveats}
 
 
 def _corrupt(summary: dict[str, Any]) -> dict[str, Any]:

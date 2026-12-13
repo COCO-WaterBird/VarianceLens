@@ -15,6 +15,8 @@ def test_prompt_has_version_and_sections():
     assert p.name == "variance_summary"
     assert re.fullmatch(r"\d+\.\d+\.\d+", p.version)
     assert "Use ONLY numbers" in p.system
+    assert "FACTS.availability" in p.system                    # unavailable analyses are stated, not guessed
+    assert "total_billed_cost" in p.system                     # billed and effective cost are kept apart
     assert "{{ facts_json }}" in p.user_template
 
 

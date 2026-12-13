@@ -63,15 +63,20 @@ def test_pipeline_end_to_end(tmp_path, model, status, attempts, known_anomalies,
         monkeypatch.delenv(var, raising=False)
     import finops_reporter.notify as notify
     monkeypatch.setattr(notify, "OUTPUT_DIR", tmp_path / "out")
-    settings = Settings(backend="duckdb", duckdb_path=tmp_path / "wh.duckdb", llm_model=model)
+    settings = Settings(data_source="synthetic-demo", backend="duckdb", duckdb_path=tmp_path / "wh.duckdb",
+                        llm_model=model)
     month = known_anomalies["report_month"]
     code = run(month, settings, output_dir=tmp_path / "out", runs_dir=tmp_path / "runs")
     assert code == 0
     out = json.loads((tmp_path / "out" / f"report_{month}.json").read_text())
     assert out["status"] == status
     assert len(out["attempt_history"]) == attempts
+    assert out["facts"]["data_source"]["id"] == "synthetic-demo"
+    assert all(v["available"] for v in out["facts"]["availability"].values())
     md = (tmp_path / "out" / f"report_{month}.md").read_text()
     assert "Department table" in md
+    assert "[synthetic demo data]" in md.splitlines()[0]
+    assert "Not available for this data" not in md
     if status == "fallback":
         assert "AI commentary withheld" in md
         assert "AI commentary failed verification" in (tmp_path / "out" / "alerts.log").read_text()

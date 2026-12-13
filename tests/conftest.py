@@ -90,7 +90,7 @@ def tiny_wh(tmp_path: Path):
     gcp.to_parquet(tmp_path / "gcp_billing_export.parquet", index=False)
     budget.to_csv(tmp_path / "budget.csv", index=False)
     wh = DuckDBWarehouse(":memory:")
-    load_all(wh, synth_dir=tmp_path, budget_path=tmp_path / "budget.csv")
+    load_all(wh, "synthetic-demo", synth_dir=tmp_path, budget_path=tmp_path / "budget.csv")
     build_models(wh)
     yield wh
     wh.close()
@@ -106,7 +106,7 @@ def synthetic_wh(tmp_path_factory):
         pytest.skip("synthetic data not generated; run scripts/download_sample.py and scripts/synthesize_history.py")
     path = tmp_path_factory.mktemp("wh") / "synthetic.duckdb"
     wh = DuckDBWarehouse(path)
-    load_all(wh, synth_dir=SYNTH_DIR, budget_path=DATA_DIR / "budget.csv")
+    load_all(wh, "synthetic-demo", synth_dir=SYNTH_DIR, budget_path=DATA_DIR / "budget.csv")
     build_models(wh)
     yield wh
     wh.close()
