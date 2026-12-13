@@ -436,7 +436,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     sample = Path(args.sample)
     if not sample.exists():
-        print(f"missing {sample}; run: python scripts/download_sample.py", file=sys.stderr)
+        print(f"missing {sample}; run: python scripts/download_sample.py --dataset sample-10000", file=sys.stderr)
         return 1
     stats = generate(sample, Path(args.out), Path(args.budget))
     for k, v in stats.items():

@@ -3,7 +3,7 @@
 # A department-month is flagged when BOTH the percentage and the dollar
 # condition hold: 10% over a $300 budget is noise, $500 over a $900k budget is
 # noise, 10% and $500 together is a conversation.
-version: 2
+version: 3
 
 budget_variance:
   over_budget:            # actual above budget (unfavorable)
@@ -23,6 +23,7 @@ unallocated:              # tagging hygiene
 daily_anomaly:            # single-day spikes inside the month
   min_z_score: 4.0        # vs. the department's trailing 28-day mean/stddev
   min_amount: 1000        # excess over the trailing mean, in USD
+  min_baseline_days: 7    # fewer earlier days than this: the analysis is reported as unavailable
 
 # How many service-level drivers to pass to the LLM per flagged department.
 drivers_per_department: 3

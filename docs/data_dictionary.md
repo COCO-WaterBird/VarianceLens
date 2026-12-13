@@ -1,17 +1,80 @@
 # Data dictionary
 
-## What is real and what is synthetic
+The pipeline loads one of two data sources (`--data-source` or
+`FINOPS_DATA_SOURCE`). Every report names the source on its first lines, and
+`finops_raw.load_manifest` records what was loaded.
+
+## Default source `focus-gcp`: real Google Cloud rows of the FOCUS 1.0 sample
+
+| Item | Value |
+|---|---|
+| Publisher | FinOps Foundation, [FOCUS-Sample-Data](https://github.com/FinOps-Open-Cost-and-Usage-Spec/FOCUS-Sample-Data/tree/main/FOCUS-1.0) (see also the [FOCUS sandbox](https://www.finops.org/insights/focus-sandbox/)); CC BY 4.0 |
+| File | `FOCUS-1.0/focus_data_table.csv.gz` (full table, 496,305,507 bytes, 5,488,359 rows), served by Git LFS |
+| Integrity | SHA-256 `c198cda74cbde4b11b9be289815bda7e9ac62042f1d023ad9bc8fbf7bff1018c` (the published Git LFS object id), checked before extraction |
+| Filter | `ProviderName = 'Google Cloud'`, streamed; all 44 columns and every value copied unchanged |
+| Output | `data/raw/focus_gcp/focus_gcp_billing.csv` + `extract_manifest.json` (source URL, hashes, counts); not committed |
+| Rows | 115 (the 10,000-row sample used by the demo has no Google Cloud rows) |
+| Billing period | 2024-03 (`BillingPeriodStart` `2024-03-01 08:00:00`, `BillingPeriodEnd` `2024-03-31 07:00:00`, as published) |
+| Charge period | `ChargePeriodStart` from 2024-03-20 15:00 to 2024-03-21 14:00, hourly lines: about one day of the month |
+| Currency | USD |
+| Amounts | BilledCost total 3.108526; EffectiveCost total 0 (every line); ListCost equals BilledCost |
+| Anonymization | done by the FinOps Foundation before publication (see the FOCUS-Sample-Data repository); this project does not de-anonymize or alter anything |
+| Budget, history | none |
+
+`scripts/download_sample.py` checks the row count, currency, billing month,
+charge period range and both cost totals above after every extraction and
+fails if any differs.
+
+What the pipeline does with it:
+
+* **Budget, month-over-month, drivers, daily spikes**: no data, so the facts
+  mark them `available: false` with the reason and the report lists them
+  under "Not available for this data". No synthetic budget or history is
+  loaded (`data/budget.csv` is ignored), no month is filled in, no date is
+  changed. `FINOPS_BUDGET_PATH` loads a real budget if one exists.
+* **Billed vs effective cost**: department tables use EffectiveCost (0 here);
+  billed cost is shown next to it in the totals, the direct-cost table and
+  the service table. One is never used in place of the other.
+* **Partial month**: check 06 warns instead of blocking because nothing is
+  compared (no budget, no earlier month). With a budget or history it blocks.
+* **Quirks, kept as delivered** (check 08 warns):
+  ChargeCategory is `usage` (FOCUS: `Usage`). Staging matches the five FOCUS
+  values case-insensitively, and the raw table keeps `usage`. ServiceCategory
+  is `GCP`, which is not a FOCUS value, so the `shared-platform-services` rule
+  (by category) does not apply to the Networking lines. SubAccountName,
+  ResourceId, ChargeFrequency and ChargeClass are empty. PricingCategory is
+  `standard`. Timestamps have no `T` / `Z`.
+* **Allocation**: 26 lines have tags; `business_unit` `RiyadhProcurement`
+  (19 lines) and `JeddahIT` (7) map to Procurement and IT through the existing
+  suffix rules. The other 89 lines are Unallocated.
+* **Duplicates**: the file's `Id` column (a line id; not a FOCUS 1.0 column)
+  is part of the staging duplicate key. Five pairs of Networking lines differ
+  only in `Id` and are separate charges: all 115 lines are kept.
+* **focus-validator** (`scripts/run_focus_validator.py` on the extract) fails
+  7 rules, all from the published file: the four `*Period*` columns are not
+  ISO 8601 with `Z`, ChargeFrequency is null, PricingCategory `standard` is
+  not capitalized, and ServiceCategory `GCP` is not allowed. The CI validator
+  step checks the synthetic export, which conforms.
+
+## Demo source `synthetic-demo`
 
 | Data | Source | Real or synthetic |
 |---|---|---|
 | Schema, providers, accounts, services, regions, SKUs, tag sets | FinOps Foundation FOCUS 1.0 sample (`focus_sample_10000.csv`, CC BY 4.0) | real (anonymized by the Foundation) |
 | Cost amounts and the daily series 2025-12 .. 2026-11 | `scripts/synthesize_history.py`, seed 20261130 | synthetic |
-| Google Cloud billing lines | same script, GCP standard-export format | synthetic (the FOCUS 1.0 sample has no GCP rows) |
+| Google Cloud billing lines | same script, GCP standard-export format | synthetic (exercises the GCP native export mapping) |
 | `data/budget.csv` | same script: trailing 6-month mean of anomaly-free cost x (1 + 5..10%), rounded to $100 | synthetic |
 | Five injected anomalies | same script; ground truth in `data/synthetic/known_anomalies.json` | synthetic |
 
 Why synthetic amounts: the sample's costs are anonymized (about $101 in total
-for one month), which cannot support a budget variance story.
+for one month), which cannot support a budget variance story. Reports from this
+source carry `[synthetic demo data]` in the subject.
+
+## raw: `finops_raw.load_manifest`
+
+One row per raw table per load: data_source, data_label, is_synthetic,
+table_name, source_file, row_count, required_nonempty, loaded_at. Check 01
+compares each raw table with it; `--skip-load` reads the data source from it.
 
 ## staging: `finops_mart.stg_billing`
 
@@ -26,8 +89,10 @@ for one month), which cannot support a budget variance story.
 | service_category | string | FOCUS service category | ServiceCategory | mapped from service.description (CASE in `stg_gcp_billing.sql`) |
 | sku_id | string | SKU | SkuId | sku.id |
 | resource_id | string | resource | ResourceId | (not in the standard export) |
+| line_id | string | the source's own line id, used only in the duplicate key | Id (FOCUS sample column, not FOCUS 1.0; empty if absent) | NULL |
 | region_id | string | region | RegionId | location.region |
-| charge_category | string | Usage, Purchase, Tax, Credit, Adjustment | ChargeCategory | cost_type: regular -> Usage, tax -> Tax, adjustment / rounding_error -> Adjustment |
+| charge_category | string | Usage, Purchase, Tax, Credit, Adjustment | ChargeCategory (the five values matched case-insensitively; others unchanged) | cost_type: regular -> Usage, tax -> Tax, adjustment / rounding_error -> Adjustment |
+| charge_period_start | timestamp | start of the charge period; part of the duplicate key | ChargePeriodStart | usage_start_time |
 | charge_date | date | day of the charge | ChargePeriodStart (date part) | usage_start_time (date part) |
 | billing_month | string `YYYY-MM` | invoice month | BillingPeriodStart | invoice.month (`YYYYMM`) |
 | billing_period_start / _end | date | invoice period [start, end) | BillingPeriodStart / End | first day of invoice.month / +1 month |

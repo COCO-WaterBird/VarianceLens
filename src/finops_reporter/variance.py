@@ -41,12 +41,20 @@ class VarianceResult:
     departments: list[dict[str, Any]]      # full table, every department
     findings: list[Finding]
     unallocated: dict[str, Any]
+    data_source: dict[str, Any] = field(default_factory=dict)
+    coverage: dict[str, Any] = field(default_factory=dict)
+    availability: dict[str, dict[str, Any]] = field(default_factory=dict)
+    services: list[dict[str, Any]] = field(default_factory=list)
+    direct_costs: list[dict[str, Any]] = field(default_factory=list)
 
     def facts(self) -> dict[str, Any]:
         """The aggregated, ID-free payload handed to the LLM (data minimization)."""
         return {
             "report_month": self.month,
             "currency": self.currency,
+            "data_source": self.data_source,
+            "coverage": self.coverage,
+            "availability": self.availability,
             "totals": self.totals,
             "departments": [
                 {k: d[k] for k in ("department", "actual_cost", "budget", "variance_amount",
@@ -59,6 +67,8 @@ class VarianceResult:
                 for f in self.findings
             ],
             "unallocated": self.unallocated,
+            "direct_costs_by_department": self.direct_costs,
+            "top_services": self.services,
         }
 
     def to_json(self) -> str:
@@ -102,14 +112,74 @@ def classify(dept: dict[str, Any], th: dict[str, Any]) -> list[tuple[str, str]]:
     return out
 
 
+def _data_source(wh: Warehouse) -> dict[str, Any]:
+    if not wh.table_exists(f"{wh.raw}.load_manifest"):
+        return {"id": "unknown", "label": "unknown (raw tables were not loaded by this version)",
+                "synthetic": None}
+    r = _records(wh.query_df(
+        f"SELECT data_source, MAX(data_label) AS data_label, "
+        f"MIN(CASE WHEN is_synthetic THEN 1 ELSE 0 END) = 1 AS is_synthetic "
+        f"FROM {wh.raw}.load_manifest GROUP BY data_source"))
+    if len(r) != 1:
+        raise ValueError(f"load_manifest names {len(r)} data sources; reload the raw tables")
+    return {"id": r[0]["data_source"], "label": r[0]["data_label"], "synthetic": bool(r[0]["is_synthetic"])}
+
+
+def _coverage(wh: Warehouse, m: str) -> dict[str, Any]:
+    """Dates and line counts actually present for the month (SQL)."""
+    d, s = wh.dialect, wh.dialect.string_type
+    r = _records(wh.query_df(
+        f"SELECT CAST(MIN(charge_date) AS {s}) AS first_charge_date, "
+        f"CAST(MAX(charge_date) AS {s}) AS last_charge_date, "
+        f"CAST(MIN(billing_period_start) AS {s}) AS billing_period_start, "
+        f"CAST(MIN(billing_period_end) AS {s}) AS billing_period_end, "
+        f"COUNT(DISTINCT charge_date) AS charge_days, COUNT(*) AS line_count, "
+        f"COALESCE(MAX(charge_date) >= {d.add_days('MIN(billing_period_end)', -1)}, FALSE) AS month_complete "
+        f"FROM {wh.mart}.stg_billing WHERE billing_month = {m}"))[0]
+    r["month_complete"] = bool(r["month_complete"])
+    for k in ("charge_days", "line_count"):
+        r[k] = int(r[k] or 0)
+    return r
+
+
+def _availability(wh: Warehouse, month: str, m: str, th: dict[str, Any], total_cost: float | None,
+                  coverage: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Which analyses this month's data can support, and why not (counts from SQL)."""
+    min_days = int(th["daily_anomaly"].get("min_baseline_days", 7))
+    r = _records(wh.query_df(
+        f"SELECT (SELECT COUNT(*) FROM {wh.raw}.budget WHERE month = {m}) AS budget_rows, "
+        f"(SELECT COUNT(*) FROM {wh.mart}.stg_billing WHERE billing_month < {m}) AS earlier_lines, "
+        f"(SELECT MAX(trailing_days) FROM {wh.mart}.mart_daily_anomalies WHERE billing_month = {m}) "
+        f"AS max_baseline_days"))[0]
+    has_budget = (r["budget_rows"] or 0) > 0
+    has_history = (r["earlier_lines"] or 0) > 0
+    has_baseline = (r["max_baseline_days"] or 0) >= min_days
+
+    def entry(ok: bool, reason: str) -> dict[str, Any]:
+        return {"available": ok, "reason": None if ok else reason}
+
+    out = {
+        "budget_variance": entry(has_budget, f"no budget rows for {month} in this data source"),
+        "month_over_month": entry(has_history, f"no billing data before {month} in this data source"),
+        "variance_drivers": entry(has_history, "no earlier month to compare services with"),
+        "daily_anomalies": entry(has_baseline, f"fewer than {min_days} earlier days of cost to use as a baseline"),
+        "unallocated_share": entry(bool(total_cost), "total effective cost for the month is zero"),
+        "full_month": entry(coverage["month_complete"],
+                            f"charges cover {coverage['first_charge_date']} to {coverage['last_charge_date']} "
+                            f"only, not the whole billing period"),
+    }
+    return out
+
+
 def find_variances(wh: Warehouse, month: str, th: dict[str, Any] | None = None) -> VarianceResult:
     th = th or load_thresholds()
     m = wh.dialect.literal(month)
+    coverage = _coverage(wh, m)
+    if coverage["line_count"] == 0:
+        raise LookupError(f"no billing lines for {month}")
     depts = _records(wh.query_df(
         f"SELECT * FROM {wh.mart}.mart_budget_variance WHERE billing_month = {m} "
-        f"ORDER BY ABS(COALESCE(variance_amount, 0)) DESC, department"))
-    if not depts:
-        raise LookupError(f"no rows in mart_budget_variance for {month}")
+        f"ORDER BY ABS(COALESCE(variance_amount, 0)) DESC, actual_cost DESC, department"))
     unalloc_rows = _records(wh.query_df(
         f"SELECT * FROM {wh.mart}.mart_unallocated WHERE billing_month = {m} ORDER BY account_rank"))
     drivers = _records(wh.query_df(
@@ -118,7 +188,8 @@ def find_variances(wh: Warehouse, month: str, th: dict[str, Any] | None = None) 
     daily = _records(wh.query_df(
         f"SELECT * FROM {wh.mart}.mart_daily_anomalies WHERE billing_month = {m} "
         f"AND z_score >= {float(th['daily_anomaly']['min_z_score'])} "
-        f"AND excess_cost >= {float(th['daily_anomaly']['min_amount'])} ORDER BY excess_cost DESC"))
+        f"AND excess_cost >= {float(th['daily_anomaly']['min_amount'])} "
+        f"AND trailing_days >= {int(th['daily_anomaly'].get('min_baseline_days', 7))} ORDER BY excess_cost DESC"))
     totals_df = _records(wh.query_df(
         f"SELECT ROUND(SUM(actual_cost), 2) AS departments_actual, ROUND(SUM(budget), 2) AS total_budget, "
         f"ROUND(SUM(actual_cost) - SUM(budget), 2) AS total_variance_amount, "
@@ -136,7 +207,22 @@ def find_variances(wh: Warehouse, month: str, th: dict[str, Any] | None = None) 
             for r in unalloc_rows if r.get("top_sub_account") is not None
         ][:3],
     }
-    totals = {"total_cost": u0.get("total_cost"), **totals_df}
+    money = _records(wh.query_df(
+        f"SELECT ROUND(SUM(billed_cost), 2) AS total_billed_cost, ROUND(SUM(list_cost), 2) AS total_list_cost "
+        f"FROM {wh.mart}.stg_billing WHERE billing_month = {m}"))[0]
+    totals = {"total_cost": u0.get("total_cost"), **money, **totals_df}
+    services = [
+        {"provider": r["provider_name"], "service": r["service_name"], "category": r["service_category"],
+         "billed_cost": r["billed_cost"], "effective_cost": r["effective_cost"], "list_cost": r["list_cost"]}
+        for r in _records(wh.query_df(
+            f"SELECT * FROM {wh.mart}.mart_service_monthly WHERE billing_month = {m} "
+            f"ORDER BY billed_cost DESC, effective_cost DESC, service_name LIMIT 10"))]
+    direct_costs = _records(wh.query_df(
+        f"SELECT department, ROUND(SUM(billed_cost), 2) AS billed_cost, "
+        f"ROUND(SUM(effective_cost), 2) AS effective_cost, SUM(line_count) AS line_count "
+        f"FROM {wh.mart}.mart_cost_allocated WHERE billing_month = {m} "
+        f"GROUP BY department ORDER BY billed_cost DESC, department"))
+    availability = _availability(wh, month, m, th, u0.get("total_cost"), coverage)
 
     by_dept: dict[str, list[dict[str, Any]]] = {}
     for d in drivers:
@@ -188,8 +274,21 @@ def find_variances(wh: Warehouse, month: str, th: dict[str, Any] | None = None) 
     for i, f in enumerate(findings, 1):
         f.id = f"F{i}"
 
-    return VarianceResult(month=month, currency="USD", totals=totals, departments=depts,
-                          findings=findings, unallocated=unallocated)
+    currency = _records(wh.query_df(
+        f"SELECT MIN(billing_currency) AS c FROM {wh.mart}.stg_billing WHERE billing_month = {m}"))[0]["c"]
+    return VarianceResult(month=month, currency=currency or "USD", totals=totals, departments=depts,
+                          findings=findings, unallocated=unallocated, data_source=_data_source(wh),
+                          coverage=coverage, availability=availability, services=services,
+                          direct_costs=direct_costs)
+
+
+def latest_month(wh: Warehouse, preferred: str | None = None) -> str | None:
+    """``preferred`` if the data has it, else the latest billing month in the data (None if empty)."""
+    months = wh.query_df(f"SELECT DISTINCT billing_month FROM {wh.mart}.stg_billing ORDER BY billing_month")
+    present = [str(x) for x in months.billing_month]
+    if preferred and preferred in present:
+        return preferred
+    return present[-1] if present else None
 
 
 def main(argv: list[str] | None = None) -> int:

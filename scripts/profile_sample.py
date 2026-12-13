@@ -1,6 +1,8 @@
 """Print a quick profile of a FOCUS CSV: providers, months, sub-accounts, services, tags.
 
-Usage: python scripts/profile_sample.py data/raw/focus_sample_10000.csv
+Usage: python scripts/profile_sample.py data/raw/focus_sample_10000.csv [--columns]
+
+--columns adds every column's non-empty count, distinct count and example values.
 """
 from __future__ import annotations
 
@@ -12,7 +14,7 @@ from collections import Counter
 import pandas as pd
 
 
-def main(path: str) -> None:
+def main(path: str, columns: bool = False) -> None:
     df = pd.read_csv(path, low_memory=False, na_values=["NULL"])
     print("shape:", df.shape)
     print("\nproviders:\n", df.groupby("ProviderName")["EffectiveCost"].agg(["count", "sum"]))
@@ -45,7 +47,14 @@ def main(path: str) -> None:
     print(f"\nrows with tags: {tagged}/{len(df)}")
     print("tag keys:", keys.most_common(20))
     print("tag values:", vals.most_common(40))
+    if columns:
+        raw = pd.read_csv(path, dtype=str, keep_default_na=False)
+        print("\ncolumns (raw text): non-empty count, distinct values, examples")
+        for col in raw.columns:
+            s = raw[col]
+            filled = s[(s != "") & (s != "NULL")]
+            print(f"  {col:32s} {len(filled):6d} {filled.nunique():6d}  {list(filled.unique()[:3])}")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], columns="--columns" in sys.argv[2:])

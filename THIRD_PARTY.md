@@ -4,7 +4,8 @@
 
 | What | Source | License | How it is used |
 |---|---|---|---|
-| FOCUS 1.0 sample billing data (`focus_sample_10000.csv`) | https://github.com/FinOps-Open-Cost-and-Usage-Spec/FOCUS-Sample-Data | CC BY 4.0 | Downloaded at run time by `scripts/download_sample.py` (not committed). Its schema, providers, accounts, services, regions, SKUs and tags are the templates for the synthetic history. Attribution: FinOps Foundation, FOCUS Sample Data. |
+| FOCUS 1.0 sample billing data, full table (`FOCUS-1.0/focus_data_table.csv.gz`, SHA-256 `c198cda74cbde4b11b9be289815bda7e9ac62042f1d023ad9bc8fbf7bff1018c`) | https://github.com/FinOps-Open-Cost-and-Usage-Spec/FOCUS-Sample-Data/tree/main/FOCUS-1.0 (described at https://www.finops.org/insights/focus-sandbox/) | CC BY 4.0 | **Default input.** Downloaded at run time by `scripts/download_sample.py`, checked against its SHA-256, and its 115 `ProviderName = 'Google Cloud'` rows are extracted unchanged to `data/raw/focus_gcp/` (not committed). Real billing data, anonymized by the FinOps Foundation; billing period 2024-03. Attribution: FinOps Foundation, FOCUS Sample Data. |
+| FOCUS 1.0 sample billing data (`focus_sample_10000.csv`) | https://github.com/FinOps-Open-Cost-and-Usage-Spec/FOCUS-Sample-Data | CC BY 4.0 | Synthetic demo only. Downloaded at run time by `scripts/download_sample.py --dataset sample-10000` (not committed). Its schema, providers, accounts, services, regions, SKUs and tags are the templates for the synthetic history. Attribution: FinOps Foundation, FOCUS Sample Data. |
 | FOCUS specification (column names and semantics) | https://focus.finops.org | CC BY 4.0 | Column definitions followed in staging and in the data dictionary. |
 
 ## Software used as dependencies (not copied)

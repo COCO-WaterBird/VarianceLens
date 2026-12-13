@@ -9,7 +9,10 @@ on:
   workflow_dispatch:
     inputs:
       month:
-        description: "Report month YYYY-MM (empty = previous month)"
+        description: "Report month YYYY-MM (empty = previous month if in the data, else the latest month)"
+        required: false
+      data_source:
+        description: "focus-gcp (real FOCUS sample rows) or synthetic-demo (empty = variable FINOPS_DATA_SOURCE, else focus-gcp)"
         required: false
       model:
         description: "LiteLLM model (empty = repository variable LLM_MODEL)"
@@ -33,6 +36,7 @@ jobs:
     timeout-minutes: 30
     env:
       FINOPS_BACKEND: bigquery
+      FINOPS_DATA_SOURCE: ${{ inputs.data_source || vars.FINOPS_DATA_SOURCE || 'focus-gcp' }}
       GCP_PROJECT: ${{ vars.GCP_PROJECT }}
       BQ_LOCATION: ${{ vars.BQ_LOCATION || 'US' }}
       LLM_MODEL: ${{ inputs.model || vars.LLM_MODEL || 'gemini/gemini-2.5-flash' }}
@@ -69,15 +73,21 @@ jobs:
       - name: Cache FOCUS sample data
         uses: actions/cache@v4
         with:
-          path: data/raw
-          key: focus-sample-1.0-10000
+          path: |
+            data/raw/focus_gcp
+            data/raw/focus_sample_10000.csv
+          key: focus-1.0-gcp-c198cda74cbd-sample10000
 
       # BigQuery sandbox tables expire after 60 days, so source files are rebuilt
       # (deterministically) and reloaded on every run.
       - name: Prepare source files
         run: |
-          python scripts/download_sample.py
-          python scripts/synthesize_history.py
+          if [ "$FINOPS_DATA_SOURCE" = "synthetic-demo" ]; then
+            python scripts/download_sample.py --dataset sample-10000
+            python scripts/synthesize_history.py
+          else
+            python scripts/download_sample.py --delete-archive
+          fi
 
       - name: Decide mode
         id: mode

@@ -1,6 +1,6 @@
 ---
 name: variance_summary
-version: "1.2.0"
+version: "1.3.0"
 description: Monthly cloud cost variance commentary for finance leadership.
 output: json
 ---
@@ -22,7 +22,17 @@ Hard rules -- the output is checked by code and rejected if any rule is broken:
    its `id`.
 5. Under-budget variances are favorable; still mention them, because a large
    underspend can mean a delayed project or a budget that is too high.
-6. Respond with a single JSON object and nothing else.
+6. `FACTS.availability` says which analyses this data can support. For every
+   entry with "available": false, do not write as if that analysis was done:
+   state in `data_caveats` that it is not available, with the given reason.
+   Never assume a budget, a prior month or a baseline that FACTS does not have.
+7. `total_cost`, `actual_cost` and `effective_cost` are effective cost
+   (amortized, after discounts and credits); `total_billed_cost` and
+   `billed_cost` are what the provider invoiced. They are different measures:
+   say which one you mean and never present one as the other.
+8. If `FACTS.data_source.synthetic` is true, say once in `data_caveats` that the
+   figures are synthetic demo data.
+9. Respond with a single JSON object and nothing else.
 
 ## user
 FACTS (computed in SQL; the single source of truth):
@@ -32,7 +42,7 @@ FACTS (computed in SQL; the single source of truth):
 
 Write the commentary as JSON with exactly this shape:
 {
-  "headline": "one sentence, at most 30 words: total spend vs budget and the biggest issue",
+  "headline": "one sentence, at most 30 words: total spend vs budget (if available) and the biggest issue",
   "overview": "2-3 sentences for the CFO",
   "items": [
     {
@@ -45,7 +55,7 @@ Write the commentary as JSON with exactly this shape:
       "numbers": {"<field name from this finding in FACTS>": <value copied from FACTS>}
     }
   ],
-  "data_caveats": ["short notes on data limitations, may be empty"]
+  "data_caveats": ["short notes on data limitations, including every unavailable analysis"]
 }
 {% if feedback %}
 

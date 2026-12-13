@@ -40,6 +40,7 @@ SELECT
   END                                         AS service_category,
   sku_id                                      AS sku_id,
   CAST(NULL AS {{ STRING }})                  AS resource_id,
+  CAST(NULL AS {{ STRING }})                  AS line_id,
   location_region                             AS region_id,
   CASE cost_type
     WHEN 'regular'        THEN 'Usage'
@@ -48,6 +49,7 @@ SELECT
     WHEN 'rounding_error' THEN 'Adjustment'
     ELSE 'Usage'
   END                                         AS charge_category,
+  usage_start_time                            AS charge_period_start,
   {{ to_date('usage_start_time') }}           AS charge_date,
   inv_month                                   AS billing_month,
   CAST(CONCAT(inv_month, '-01') AS DATE)      AS billing_period_start,

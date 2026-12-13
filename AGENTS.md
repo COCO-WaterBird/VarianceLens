@@ -12,12 +12,18 @@ Core principle: **numbers are computed by SQL, words are written by the LLM,
 and code checks that the two agree before anything is sent.** The LLM never
 calculates anything; it only describes a facts JSON that SQL already produced.
 
-Inputs are FOCUS 1.0 billing data (AWS, Azure, OCI from the FinOps Foundation
-sample, plus a synthetic GCP native export), `data/budget.csv`, and
-`config/allocation_rules.yaml`. All cost amounts, the 12-month history, GCP
-lines, budgets and the five injected anomalies are synthetic and generated
-with a fixed seed by `scripts/synthesize_history.py`. Details:
-`docs/data_dictionary.md`.
+Two data sources (`--data-source` / `FINOPS_DATA_SOURCE`):
+
+* `focus-gcp` (default): the 115 Google Cloud rows of the FinOps Foundation's
+  official FOCUS 1.0 sample (real billing data, anonymized by the Foundation;
+  billing period 2024-03, about one day of charges, BilledCost 3.108526,
+  EffectiveCost 0), extracted unchanged by `scripts/download_sample.py`. No
+  budget, no history: those analyses are reported as unavailable.
+* `synthetic-demo`: FOCUS 1.0 lines (AWS, Azure, OCI) built from the sample's
+  schema, a synthetic GCP native export, `data/budget.csv` and five injected
+  anomalies, all generated with a fixed seed by `scripts/synthesize_history.py`.
+
+Both use `config/allocation_rules.yaml`. Details: `docs/data_dictionary.md`.
 
 Work from the repo root. Prefer small, scoped changes. Avoid unrelated
 refactors.
@@ -66,11 +72,12 @@ To use BigQuery and a real model, set `FINOPS_BACKEND=bigquery`,
 gcloud auth application-default login
 ```
 
-### Prepare data (deterministic, fixed seed)
+### Prepare data
 
 ```bash
-python scripts/download_sample.py
-python scripts/synthesize_history.py
+python scripts/download_sample.py                          # default source: ~496 MB download, SHA-256 checked, 115 GCP rows extracted
+python scripts/download_sample.py --dataset sample-10000   # demo templates
+python scripts/synthesize_history.py                       # demo data (deterministic, fixed seed)
 ```
 
 ### Run tests
@@ -81,14 +88,17 @@ pytest tests/test_verify.py                # one file
 pytest tests/test_known_anomalies.py       # end-to-end anomaly detection
 ```
 
-`tests/test_known_anomalies.py` needs the synthetic data from the step above.
+`tests/test_known_anomalies.py` needs the synthetic data from the step above;
+`tests/test_focus_gcp_source.py::test_real_extract_matches_the_published_sample`
+needs the GCP extract. Both are skipped otherwise.
 
 ### Run the pipeline
 
 ```bash
-python -m finops_reporter.pipeline --month 2026-11 --no-notify              # local DuckDB, offline writer
-python -m finops_reporter.pipeline --month 2026-11 --checks-only            # data-quality checks only
-python -m finops_reporter.pipeline --month 2026-11 --skip-load --no-notify  # reuse raw tables
+python -m finops_reporter.pipeline --no-notify                                             # default: real GCP rows, month 2024-03
+python -m finops_reporter.pipeline --data-source synthetic-demo --month 2026-11 --no-notify  # synthetic demo
+python -m finops_reporter.pipeline --checks-only                                           # data-quality checks only
+python -m finops_reporter.pipeline --month 2026-11 --skip-load --no-notify                 # reuse raw tables (and their source)
 ```
 
 Outputs go to `outputs/report_<month>.{md,html,json}` and run logs to
@@ -97,8 +107,8 @@ Outputs go to `outputs/report_<month>.{md,html,json}` and run logs to
 ### Failure drills (see `docs/runbook.md`)
 
 ```bash
-python -m finops_reporter.pipeline --month 2026-11 --no-notify --model offline-flaky   # retry succeeds
-python -m finops_reporter.pipeline --month 2026-11 --no-notify --model offline-faulty  # data-only fallback
+python -m finops_reporter.pipeline --data-source synthetic-demo --month 2026-11 --no-notify --model offline-flaky   # retry succeeds
+python -m finops_reporter.pipeline --data-source synthetic-demo --month 2026-11 --no-notify --model offline-faulty  # data-only fallback
 python scripts/simulate_failure.py drop-raw                                            # then run with --skip-load
 python scripts/simulate_failure.py bad-dates                                           # then run with --skip-load
 ```
@@ -144,7 +154,7 @@ BigQuery SQL with sqlglot.
 ### Repository layout
 
 * `config/` - `allocation_rules.yaml`, `thresholds.yaml`, `focus_validator_overrides.yaml`
-* `data/` - `budget.csv` (generated, committed); `raw/` and `synthetic/*.parquet` (generated, ignored); `synthetic/known_anomalies.json`
+* `data/` - `budget.csv` (synthetic demo, committed); `raw/` (downloads, `focus_gcp/` extract) and `synthetic/*.parquet` (generated, ignored); `synthetic/known_anomalies.json`
 * `sql/raw/`, `sql/staging/`, `sql/marts/`, `sql/checks/` - all SQL, shared by both backends
 * `src/finops_reporter/` - pipeline modules
 * `prompts/` - versioned LLM prompts (front matter with `version`)

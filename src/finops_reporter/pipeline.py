@@ -1,8 +1,16 @@
 """End-to-end monthly run: load -> build -> check -> variance -> AI -> verify -> report -> notify.
 
-    python -m finops_reporter.pipeline --month 2026-11
-    python -m finops_reporter.pipeline --month 2026-11 --model gemini/gemini-2.5-flash
-    python -m finops_reporter.pipeline --checks-only          # daily data refresh
+    python -m finops_reporter.pipeline                                   # FOCUS sample, Google Cloud rows (2024-03)
+    python -m finops_reporter.pipeline --data-source synthetic-demo --month 2026-11
+    python -m finops_reporter.pipeline --month 2026-11 --data-source synthetic-demo --model gemini/gemini-2.5-flash
+    python -m finops_reporter.pipeline --checks-only                     # daily data refresh
+
+Data source: --data-source or FINOPS_DATA_SOURCE (default focus-gcp). With
+--skip-load the source already in the warehouse is used; naming a different
+one is an error.
+
+Month: --month, else the previous calendar month if the data has it, else the
+latest billing month in the data.
 
 Exit codes:
     0  report produced (AI commentary verified, or degraded to data-only with an alert)
@@ -24,15 +32,15 @@ from typing import Any
 
 import pandas as pd
 
-from .config import OUTPUT_DIR, RUNS_DIR, Settings, thresholds as load_thresholds
+from .config import DATA_SOURCES, OUTPUT_DIR, RUNS_DIR, Settings, data_source, thresholds as load_thresholds
 from .llm_usage import LLMClient, UsageTracker, is_offline
-from .load import load_all
+from .load import load_all, loaded_source
 from .models import build_models
 from .notify import DeliveryError, send_alert, send_report
 from .quality import blocking_failures, run_checks
 from .report import render
 from .summarize import load_prompt, make_offline_writer
-from .variance import find_variances
+from .variance import find_variances, latest_month
 from .verify import produce_verified_summary
 from .warehouse import Warehouse, connect
 
@@ -70,18 +78,45 @@ def _save_ai_summary(wh: Warehouse, run_id: str, month: str, outcome, model: str
     wh.load_df(row, f"{wh.raw}.ai_summaries", mode="append")
 
 
-def run(month: str, settings: Settings, *, skip_load: bool = False, checks_only: bool = False,
-        notify: bool = True, output_dir: Path = OUTPUT_DIR, runs_dir: Path = RUNS_DIR) -> int:
-    run_id = f"{month}-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{uuid.uuid4().hex[:6]}"
+class SourceMismatch(RuntimeError):
+    pass
+
+
+def run(month: str | None, settings: Settings, *, skip_load: bool = False, checks_only: bool = False,
+        notify: bool = True, output_dir: Path = OUTPUT_DIR, runs_dir: Path = RUNS_DIR,
+        source_explicit: bool = False) -> int:
+    """``month`` None: previous calendar month if present in the data, else the latest one."""
+    stamp = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{uuid.uuid4().hex[:6]}"
+    run_id = f"{month or 'auto'}-{stamp}"
     run_log: dict[str, Any] = {"run_id": run_id, "month": month, "backend": settings.backend,
-                               "model": settings.llm_model, "started_at": datetime.now(timezone.utc)}
-    log.info("run %s: month=%s backend=%s model=%s", run_id, month, settings.backend, settings.llm_model)
+                               "data_source": settings.data_source, "model": settings.llm_model,
+                               "started_at": datetime.now(timezone.utc)}
     wh = None
     try:
+        data_source(settings.data_source)          # fail fast on an unknown name
         wh = connect(settings)
-        if not skip_load:
-            run_log["loaded"] = load_all(wh)
+        if skip_load:
+            present = loaded_source(wh)
+            if present and present != settings.data_source:
+                if source_explicit:
+                    raise SourceMismatch(
+                        f"--skip-load: the warehouse holds {present!r}, not {settings.data_source!r}. "
+                        f"Rerun without --skip-load to load {settings.data_source!r}.")
+                log.info("--skip-load: using the data source already loaded: %s", present)
+                settings.data_source = present
+        else:
+            run_log["loaded"] = load_all(wh, settings.data_source, budget_path=settings.budget_path)
+        run_log["data_source"] = settings.data_source
         build_models(wh)
+        if month is None:
+            month = latest_month(wh, preferred=previous_month())
+            if month is None:
+                raise LookupError("no billing data loaded")
+            log.info("no --month given: reporting %s (latest billing month in the data)", month)
+            run_id = f"{month}-{stamp}"
+            run_log.update(run_id=run_id, month=month)
+        log.info("run %s: month=%s source=%s backend=%s model=%s", run_id, month, settings.data_source,
+                 settings.backend, settings.llm_model)
         checks = run_checks(wh, month)
         run_log["checks"] = [c.as_dict() for c in checks]
         blocking = blocking_failures(checks)
@@ -150,7 +185,7 @@ def run(month: str, settings: Settings, *, skip_load: bool = False, checks_only:
         if any(s in str(exc) for s in ("does not exist", "Not found: Table", "Not found: Dataset")):
             msg += ("\nHint: a warehouse table is missing (BigQuery sandbox tables expire after 60 days). "
                     "Rerun without --skip-load to reload it. See docs/runbook.md#1.")
-        send_alert(settings, f"pipeline error for {month}", msg)
+        send_alert(settings, f"pipeline error for {month or 'unresolved month'} ({settings.data_source})", msg)
         return EXIT_ERROR
     finally:
         run_log["finished_at"] = datetime.now(timezone.utc)
@@ -161,7 +196,10 @@ def run(month: str, settings: Settings, *, skip_load: bool = False, checks_only:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--month", default=None, help="YYYY-MM (default: previous calendar month)")
+    ap.add_argument("--month", default=None,
+                    help="YYYY-MM (default: previous calendar month if in the data, else the latest month)")
+    ap.add_argument("--data-source", choices=sorted(DATA_SOURCES),
+                    help="focus-gcp (default; real FOCUS sample rows) or synthetic-demo; overrides FINOPS_DATA_SOURCE")
     ap.add_argument("--backend", choices=["duckdb", "bigquery"], help="overrides FINOPS_BACKEND")
     ap.add_argument("--model", help="LiteLLM model name or offline|offline-flaky|offline-faulty; overrides LLM_MODEL")
     ap.add_argument("--skip-load", action="store_true", help="reuse raw tables already in the warehouse")
@@ -178,11 +216,13 @@ def main(argv: list[str] | None = None) -> int:
         settings.backend = args.backend
     if args.model:
         settings.llm_model = args.model
-    month = args.month or previous_month()
-    if len(month) != 7 or month[4] != "-":
+    if args.data_source:
+        settings.data_source = args.data_source
+    month = args.month
+    if month is not None and (len(month) != 7 or month[4] != "-"):
         ap.error("--month must look like 2026-11")
     return run(month, settings, skip_load=args.skip_load, checks_only=args.checks_only,
-               notify=not args.no_notify)
+               notify=not args.no_notify, source_explicit=bool(args.data_source))
 
 
 if __name__ == "__main__":

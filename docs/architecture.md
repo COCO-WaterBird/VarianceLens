@@ -7,9 +7,10 @@ describes a JSON of results that SQL already produced.
 ```mermaid
 flowchart LR
   subgraph Sources
-    A[FOCUS sample schema<br/>+ synthetic 12 months<br/>AWS / Azure / OCI]
-    B[GCP billing export<br/>native format]
-    C[budget.csv]
+    A0[default focus-gcp:<br/>FOCUS 1.0 sample,<br/>115 real Google Cloud rows]
+    A[synthetic-demo:<br/>FOCUS sample schema<br/>+ synthetic 12 months<br/>AWS / Azure / OCI]
+    B[synthetic-demo:<br/>GCP billing export<br/>native format]
+    C[synthetic-demo:<br/>budget.csv]
     D[allocation_rules.yaml]
   end
   subgraph Warehouse["BigQuery (DuckDB locally)"]
@@ -19,7 +20,7 @@ flowchart LR
     Q{{sql/checks}}
     U[(llm_usage<br/>ai_summaries)]
   end
-  A & B & C -->|load.py| R --> S --> M
+  A0 & A & B & C -->|load.py, one source per run| R --> S --> M
   D -->|allocate.py compiles CASE| M
   M --> Q
   M -->|variance.py thresholds| V[facts JSON]
@@ -32,11 +33,28 @@ flowchart LR
   U --> LS
 ```
 
+## Data sources
+
+One source is loaded per run (`--data-source`, `FINOPS_DATA_SOURCE`; see
+`config.DATA_SOURCES` and [data_dictionary.md](data_dictionary.md)):
+
+* `focus-gcp` (default): the 115 Google Cloud rows of the official FOCUS 1.0
+  sample, extracted unchanged by `scripts/download_sample.py` after a SHA-256
+  check. The GCP native export and budget tables are loaded empty (typed), so
+  the same SQL runs. No synthetic budget or history is ever added.
+* `synthetic-demo`: 12 synthetic months, a synthetic GCP native export,
+  `data/budget.csv` and five injected anomalies.
+
+`finops_raw.load_manifest` records the loaded source. The facts JSON carries
+`data_source`, `coverage` (dates actually present) and `availability` (which
+analyses the data supports, and why not). The report prints all three, and
+the prompt tells the model to state unavailable analyses instead of guessing.
+
 ## Data flow
 
 | Step | Module | What happens |
 |---|---|---|
-| 1 Load | `load.py` | Raw files -> `finops_raw.*` with WRITE_TRUNCATE (idempotent; survives sandbox expiry). Log tables are created if missing, never truncated. |
+| 1 Load | `load.py` | Raw files of the chosen source -> `finops_raw.*` with WRITE_TRUNCATE (idempotent; survives sandbox expiry), plus `load_manifest`. Log tables are created if missing, never truncated. |
 | 2 Staging | `sql/staging/` | Rename to project columns, map GCP native -> FOCUS, union, drop exact duplicates, extract normalized tag columns. |
 | 3 Allocation | `allocate.py` + `sql/marts/mart_cost_allocated.sql` | YAML rules compiled into one SQL `CASE` (first match wins); every line gets exactly one department and the name of the rule that matched. |
 | 4 Marts | `sql/marts/` | Shared pool redistributed proportionally; budget variance, MoM, drivers, daily anomalies, unallocated, service view, LLM usage. |
@@ -50,9 +68,10 @@ flowchart LR
 
 | Table | Grain | Purpose |
 |---|---|---|
-| `finops_raw.focus_billing` | billing line (day) | FOCUS 1.0 lines for AWS, Azure, OCI |
-| `finops_raw.gcp_billing_export` | billing line (day) | GCP standard export, nested fields flattened |
-| `finops_raw.budget` | department x month | budget in USD |
+| `finops_raw.focus_billing` | billing line (hour or day, as delivered) | FOCUS 1.0 lines: real Google Cloud rows (`focus-gcp`) or synthetic AWS, Azure, OCI (`synthetic-demo`) |
+| `finops_raw.gcp_billing_export` | billing line (day) | GCP standard export, nested fields flattened (demo only; empty for `focus-gcp`) |
+| `finops_raw.budget` | department x month | budget in USD (demo, or `FINOPS_BUDGET_PATH`; else empty) |
+| `finops_raw.load_manifest` | raw table | data source, source file and row count of the last load |
 | `finops_raw.llm_usage` | LLM call | tokens, USD, model, prompt version, input hash, output |
 | `finops_raw.ai_summaries` | pipeline run | final status, verification counts, commentary, report |
 | `finops_mart.stg_billing` | billing line | unified, de-duplicated, FOCUS-shaped, tag columns |

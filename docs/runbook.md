@@ -20,8 +20,14 @@ the workflow uploads `outputs/` and `runs/` as an artifact for 90 days.
 Quick health check at any time:
 
 ```bash
-python -m finops_reporter.pipeline --month 2026-11 --checks-only
+python -m finops_reporter.pipeline --checks-only                                          # default: real FOCUS GCP rows
+python -m finops_reporter.pipeline --data-source synthetic-demo --month 2026-11 --checks-only
 ```
+
+The drills below use the synthetic demo, because only it has budgets,
+history and findings. Load it once with
+`python -m finops_reporter.pipeline --data-source synthetic-demo --month 2026-11 --no-notify`;
+`--skip-load` then keeps using it.
 
 ---
 
@@ -30,7 +36,7 @@ python -m finops_reporter.pipeline --month 2026-11 --checks-only
 **Symptom** (exit code 1):
 
 ```
-ERROR finops_reporter.notify: ALERT pipeline error for 2026-11: CatalogException: Catalog Error:
+ERROR finops_reporter.notify: ALERT pipeline error for 2026-11 (synthetic-demo): CatalogException: Catalog Error:
 Table with name focus_billing does not exist!
 Hint: a warehouse table is missing (BigQuery sandbox tables expire after 60 days).
 Rerun without --skip-load to reload it. See docs/runbook.md#1.
@@ -43,10 +49,13 @@ dropped a table. Only a run with `--skip-load` (reuse raw tables) can hit this;
 a normal run reloads everything first.
 
 **Fix.**
-1. Rerun without `--skip-load`: `python -m finops_reporter.pipeline --month 2026-11`.
+1. Rerun without `--skip-load` (same `--data-source` as before):
+   `python -m finops_reporter.pipeline --data-source synthetic-demo --month 2026-11`.
    `load.py` recreates the raw tables (WRITE_TRUNCATE) and every model is rebuilt.
-2. If the source files are missing too: `python scripts/download_sample.py && python scripts/synthesize_history.py`
-   (deterministic: same seed, same numbers).
+2. If the source files are missing too: `python scripts/download_sample.py`
+   (real GCP rows; the SHA-256 and the published totals are checked again), or
+   for the demo `python scripts/download_sample.py --dataset sample-10000` then
+   `python scripts/synthesize_history.py` (deterministic: same seed, same numbers).
 3. History lost with an expired table: `llm_usage` and `ai_summaries` are
    append-only logs. Their local copy is `runs/llm_usage.jsonl` and the
    workflow artifacts. Note the gap in CHANGELOG.md.
@@ -87,12 +96,15 @@ blocks sending; `warn` (e.g. `budget_coverage`) does not.
 
 | Check | Usual cause | Action |
 |---|---|---|
-| `raw_row_counts` | empty or missing export file | re-export / reload, then rerun |
+| `raw_row_counts` | empty or missing export file; a raw table that no longer holds what the last load wrote (`load_manifest`) | re-export / reload, then rerun |
 | `staging_key_fields_not_null` | provider changed the export schema | fix the mapping in `sql/staging/`, add a test |
 | `charge_date_in_billing_period` | late-arriving lines, wrong invoice month | wait for the export to settle; if the provider confirms, rerun |
 | `focus_conformance` | new ChargeCategory value or second currency | extend the mapping or add FX conversion before sending |
 | `allocation_reconciles_to_source` | a rules change broke the "exactly once" property | revert `config/allocation_rules.yaml`, run `pytest tests/test_allocate.py` |
-| `report_month_complete` | month not finished / export delayed | wait; the 3rd-of-month schedule normally avoids this |
+| `report_month_complete` | month not finished / export delayed. Blocks when the month has a budget or earlier data to compare with; otherwise a warning (the real FOCUS GCP rows cover one day of 2024-03, and the report says "partial month") | wait; the 3rd-of-month schedule normally avoids this |
+| `budget_coverage` (warn) | a department with spend has no budget row | add the budget row; until then its budget columns show n/a |
+| `focus_value_conformance` (warn) | raw ChargeCategory / ServiceCategory outside FOCUS 1.0 values (the real GCP rows: `usage`, `GCP`) | ask the data provider to fix the export; category-based allocation rules do not apply to those lines |
+| `duplicates_removed` (warn) | staging dropped exact duplicate lines | expected only for a re-delivered file; otherwise the duplicate key in `stg_billing.sql` is too coarse (it was once: hourly lines and `Id`-only differences, see CHANGELOG) |
 
 4. Never bypass a blocking check to "just send it": a wrong number in front
    of the CFO costs more than a late report. Tell the report audience it is
@@ -109,10 +121,10 @@ normal run (it reloads clean files).
 **Symptom** (exit code 0, report subject ends in "(data only)"):
 
 ```
-INFO  finops_reporter.verify: attempt 1 verification: FAIL (76/79 numbers matched)
+INFO  finops_reporter.verify: attempt 1 verification: FAIL (77/80 numbers matched)
 WARNING finops_reporter.verify:   F1: numbers.unallocated_cost = 23549.92 but FACTS has 21805.48
 WARNING finops_reporter.verify:   F1.explanation: '$4,750.00' does not match any number in FACTS
-INFO  finops_reporter.verify: attempt 2 verification: FAIL (76/79 numbers matched)
+INFO  finops_reporter.verify: attempt 2 verification: FAIL (77/80 numbers matched)
 ERROR finops_reporter.notify: ALERT AI commentary failed verification for 2026-11: AI commentary failed
 verification after 2 attempt(s); sending the data table only.
 ```
@@ -136,7 +148,7 @@ no unverified number reached the reader.
 4. If a model keeps failing, switch `LLM_MODEL` (repository variable) to a
    stronger one; the token and cost caps still apply.
 
-Drill: `python -m finops_reporter.pipeline --month 2026-11 --model offline-faulty`
+Drill: `python -m finops_reporter.pipeline --data-source synthetic-demo --month 2026-11 --model offline-faulty`
 (always wrong) or `--model offline-flaky` (wrong once, passes on retry).
 
 ---
@@ -168,7 +180,7 @@ than usual (longer prompt), a retry, or a cap set too low after a model change.
    variables (not in code), note it in CHANGELOG.md, and rerun with `--skip-load`.
 3. If a provider quota was hit, wait or switch `LLM_MODEL`.
 
-Drill: `LLM_MAX_TOKENS_PER_RUN=1000 python -m finops_reporter.pipeline --month 2026-11`.
+Drill: `LLM_MAX_TOKENS_PER_RUN=1000 python -m finops_reporter.pipeline --data-source synthetic-demo --month 2026-11`.
 
 ---
 
@@ -179,6 +191,32 @@ Drill: `LLM_MAX_TOKENS_PER_RUN=1000 python -m finops_reporter.pipeline --month 2
 **Fix.** The report is already in `outputs/` and the workflow artifact.
 Rotate the webhook / SMTP secret in GitHub Secrets, rerun with `--skip-load`.
 Send the artifact manually if the audience is waiting.
+
+---
+
+## 6. `--skip-load` with a different data source
+
+**Symptom** (exit code 1):
+
+```
+ERROR finops_reporter.notify: ALERT pipeline error for 2026-11 (synthetic-demo): SourceMismatch: --skip-load:
+the warehouse holds 'focus-gcp', not 'synthetic-demo'. Rerun without --skip-load to load 'synthetic-demo'.
+```
+
+**Cause.** `--skip-load` reuses the raw tables, which hold the source of the
+last load (`finops_raw.load_manifest`), but `--data-source` named the other
+one. Without `--data-source`, `--skip-load` simply uses what is loaded.
+
+**Fix.** Rerun without `--skip-load`, or drop `--data-source`.
+
+## 7. Report lists "Not available for this data" (not an error)
+
+The default source (the FOCUS sample's Google Cloud rows) has no budget, no
+earlier month and about one day of charges, and its EffectiveCost is 0. The
+report says so instead of guessing, and the run exits 0. To get budget
+variance on real data, provide a budget CSV with `FINOPS_BUDGET_PATH`. The
+partial-month check then blocks, as it should, until a complete month of
+billing data is loaded.
 
 ## Escalation
 

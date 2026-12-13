@@ -54,6 +54,29 @@ def test_exact_duplicates_are_removed_in_staging(tiny_wh):
     assert "allocation_reconciles_to_source" in names(run_checks(tiny_wh, "2026-11"), True)
 
 
+def test_raw_counts_must_match_the_load_manifest(tiny_wh):
+    assert "raw_row_counts" in names(run_checks(tiny_wh, "2026-11"), True)
+    raw = tiny_wh.query_df("SELECT * FROM finops_raw.budget")
+    tiny_wh.load_df(raw.head(2), "finops_raw.budget")          # a partial reload
+    assert "raw_row_counts" in names(run_checks(tiny_wh, "2026-11"), False)
+
+
+def test_demo_source_requires_every_raw_table(tiny_wh):
+    tiny_wh.execute("DELETE FROM finops_raw.budget")
+    tiny_wh.execute("UPDATE finops_raw.load_manifest SET row_count = 0 WHERE table_name = 'budget'")
+    assert "raw_row_counts" in {r.check_name for r in blocking_failures(run_checks(tiny_wh, "2026-11"))}
+
+
+def test_dropped_lines_are_reported(tiny_wh):
+    assert "duplicates_removed" in names(run_checks(tiny_wh, "2026-11"), True)
+    raw = tiny_wh.query_df("SELECT * FROM finops_raw.focus_billing")
+    tiny_wh.load_df(pd.concat([raw, raw.head(3)]), "finops_raw.focus_billing")
+    build_models(tiny_wh)
+    dup = next(r for r in run_checks(tiny_wh, "2026-11") if r.check_name == "duplicates_removed")
+    assert (dup.passed, dup.severity) == (False, "warn")
+    assert dup.observed.startswith("3 of 15 raw lines dropped")      # 13 FOCUS + 2 GCP native lines
+
+
 def test_dropped_table_makes_check_fail_not_crash(tiny_wh):
     tiny_wh.execute("DROP TABLE finops_raw.budget")
     results = run_checks(tiny_wh, "2026-11")
