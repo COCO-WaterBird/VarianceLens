@@ -3,7 +3,7 @@
 
 LINT_PATHS = src/variancelens tests/unit
 
-.PHONY: setup lint test rebuild demo
+.PHONY: setup lint test rebuild demo evals
 
 setup:
 	uv sync
@@ -20,6 +20,11 @@ test:
 rebuild:
 	uv run python -m variancelens rebuild
 
+# Rebuild, then write the 2026-11 report with verified commentary (LLM_MODEL; offline by default).
 demo:
-	@echo "make demo is not implemented yet (REQ-012): it will rebuild and write a verified report." >&2
-	@exit 1
+	uv run python -m variancelens rebuild
+	uv run python -m variancelens report --month 2026-11
+
+# Score the commentary model (LLM_MODEL) on every case in evals/cases/.
+evals:
+	uv run python -m variancelens evals

@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,6 +35,16 @@ COST_METRICS = ("EffectiveCost", "BilledCost")
 DEFAULT_COST_METRIC = "EffectiveCost"
 VARIANCE_THRESHOLDS_FILE = ROOT / "config" / "variance_thresholds.yaml"
 
+# LLM commentary (REQ-012): prompt, evaluation cases, generated reports and run logs (outputs/ and runs/
+# are git-ignored and uploaded as GitHub Actions artifacts).
+PROMPTS_DIR = ROOT / "prompts"
+COMMENTARY_PROMPT_FILE = PROMPTS_DIR / "variancelens_commentary.md"
+EVALS_DIR = ROOT / "evals" / "cases"
+OUTPUTS_DIR = ROOT / "outputs" / "variancelens"
+RUNS_DIR = ROOT / "runs" / "variancelens"
+# Deterministic local writers: no network, no key, no cost (CI, demos, failure drills).
+OFFLINE_MODELS = ("offline", "offline-flaky", "offline-faulty")
+
 # The command that (re)creates data/sample/; named in every "file missing" error.
 SAMPLE_COMMAND = "uv run python scripts/make_sample.py"
 
@@ -46,12 +57,22 @@ class Settings:
     bq_location: str = "US"
     duckdb_path: Path = DEFAULT_DUCKDB_PATH
     cost_metric: str = DEFAULT_COST_METRIC
+    # LiteLLM model name (e.g. gemini/gemini-2.5-flash) or one of OFFLINE_MODELS. The provider's API key is
+    # read by LiteLLM from its own variable (GEMINI_API_KEY, ...), never stored here.
+    llm_model: str = "offline"
+    llm_max_tokens_per_run: int = 20000
+    llm_max_cost_usd_per_run: Decimal = Decimal("0.50")
+    llm_max_output_tokens: int = 1500
 
     def __post_init__(self) -> None:
         if self.backend not in BACKENDS:
             raise ValueError(f"VARIANCELENS_BACKEND={self.backend!r} is not one of {', '.join(BACKENDS)}")
         if self.cost_metric not in COST_METRICS:
             raise ValueError(f"VARIANCELENS_COST_METRIC={self.cost_metric!r} is not one of {', '.join(COST_METRICS)}")
+        if self.llm_max_tokens_per_run <= 0 or self.llm_max_output_tokens <= 0 or self.llm_max_cost_usd_per_run < 0:
+            raise ValueError(
+                "LLM_MAX_TOKENS_PER_RUN and LLM_MAX_OUTPUT_TOKENS must be > 0, LLM_MAX_COST_USD_PER_RUN >= 0"
+            )
         if self.backend == "bigquery" and not self.gcp_project_id:
             raise ValueError(
                 "VARIANCELENS_BACKEND=bigquery needs GCP_PROJECT_ID (the BigQuery sandbox project id). "
@@ -80,4 +101,22 @@ class Settings:
             bq_location=get("BQ_LOCATION") or "US",
             duckdb_path=duckdb_path if duckdb_path.is_absolute() else ROOT / duckdb_path,
             cost_metric=get("VARIANCELENS_COST_METRIC") or DEFAULT_COST_METRIC,
+            llm_model=get("LLM_MODEL") or "offline",
+            llm_max_tokens_per_run=_int(get("LLM_MAX_TOKENS_PER_RUN"), 20000, "LLM_MAX_TOKENS_PER_RUN"),
+            llm_max_cost_usd_per_run=_decimal(get("LLM_MAX_COST_USD_PER_RUN"), "0.50", "LLM_MAX_COST_USD_PER_RUN"),
+            llm_max_output_tokens=_int(get("LLM_MAX_OUTPUT_TOKENS"), 1500, "LLM_MAX_OUTPUT_TOKENS"),
         )
+
+
+def _int(value: str | None, default: int, name: str) -> int:
+    try:
+        return default if value is None else int(value)
+    except ValueError:
+        raise ValueError(f"{name}={value!r} is not a whole number") from None
+
+
+def _decimal(value: str | None, default: str, name: str) -> Decimal:
+    try:
+        return Decimal(default if value is None else value)
+    except InvalidOperation:
+        raise ValueError(f"{name}={value!r} is not a number") from None

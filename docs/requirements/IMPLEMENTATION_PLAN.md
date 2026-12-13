@@ -180,7 +180,7 @@ rebuild.
 |---|---|
 | Business objective | plain-English commentary finance can send without rechecking numbers |
 | Current gap | hypotheses not labelled separately; no `evals/` |
-| Proposed implementation | port prompt, caps, verification, retry and fallback; facts gain `drivers` (observed) vs `hypotheses` (unverified) fields; first `evals/` cases run offline |
+| Proposed implementation | port prompt, caps, verification, retry and fallback; facts gain `drivers` (observed) vs `hypotheses` (unverified) fields; first `evals/` cases run offline. As built (2026-12-13): a new prompt `prompts/variancelens_commentary.md` (1.0.0) instead of a version bump of `variance_summary.md`, which `finops_reporter` still reads with the old shape; the commentary (not the facts) carries `observed_drivers` and `hypotheses`; identifier fields in the facts are refused in code; five eval cases are SQL facts from the sample (`scripts/make_eval_cases.py`); alerts are logged and kept in the run file (delivery is REQ-013); the usage log is `runs/variancelens/llm_usage.jsonl`, no warehouse table yet (C-07); `make demo` and `make evals` added |
 | Files affected | `src/variancelens/explain/`, `prompts/variance_summary.md` (version bump), `evals/`, `tests/unit/test_summarize.py`, `tests/unit/test_verify.py` |
 | Dependencies | M1-8 |
 | Acceptance criteria | AC-REQ-012-1..4, AC-NFR-003-1..4 |
