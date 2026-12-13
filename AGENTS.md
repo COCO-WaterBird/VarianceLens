@@ -246,7 +246,10 @@ Operators: `equals`, `in`, `regex`, `is_null`. Fields: `provider`,
 `sub_account_id`, `sub_account_name`, `service_name`, `service_category`,
 `charge_category`, `region_id`, `tag.<key>` (key declared under `tag_keys`).
 `allocate.py` validates the file and raises `RuleError` on mistakes. Bump
-`version`, then run `pytest tests/test_allocate.py`.
+`version`, then run `pytest tests/test_allocate.py`. Both packages read the
+same file: `variancelens.transform.allocate` also validates it (its
+`RuleError` names the rule), so run `pytest tests/unit/test_allocation.py`
+too.
 
 ### Adding a data-quality check
 

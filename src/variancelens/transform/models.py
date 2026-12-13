@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..warehouse import Warehouse
+from .allocate import allocation_context
 from .staging import staging_context
 
 RAW_TABLES = ("raw_focus_billing", "raw_gcp_billing_export", "raw_budget", "raw_load_manifest")
@@ -43,11 +44,25 @@ MODELS: tuple[Model, ...] = (
         staging_context,
     ),
     Model("mart_cost_monthly", "variancelens/marts/mart_cost_monthly.sql", ("stg_billing",)),
+    Model("mart_cost_allocated", "variancelens/marts/mart_cost_allocated.sql", ("stg_billing",), allocation_context),
+    Model(
+        "mart_department_monthly",
+        "variancelens/marts/mart_department_monthly.sql",
+        ("mart_cost_allocated",),
+        allocation_context,
+    ),
     # Last: it totals every layer above (REQ-006); later layers are added to it.
     Model(
         "mart_reconciliation",
         "variancelens/marts/mart_reconciliation.sql",
-        ("raw_focus_billing", "raw_gcp_billing_export", "stg_billing", "mart_cost_monthly"),
+        (
+            "raw_focus_billing",
+            "raw_gcp_billing_export",
+            "stg_billing",
+            "mart_cost_monthly",
+            "mart_cost_allocated",
+            "mart_department_monthly",
+        ),
     ),
 )
 

@@ -150,7 +150,7 @@ rebuild.
 |---|---|
 | Business objective | every dollar has an owner department |
 | Current gap | code in `finops_reporter`; no guard that all financial cases run (G-12) |
-| Proposed implementation | port YAML rules -> SQL CASE, rule name and version per line, proportional shared pool, Unallocated kept; collected-case count test |
+| Proposed implementation | port YAML rules -> SQL CASE, rule name and version per line, proportional shared pool, Unallocated kept; collected-case count test. As built (2026-12-13): the committed rules file is reused unchanged (version 4); `mart_cost_allocated` is one row per staged line; `mart_department_monthly` spreads the pool per month, currency and cost metric (BilledCost and EffectiveCost separately); the allocated and department layers joined `mart_reconciliation`; budget coverage check ported; the pandas reference oracle was not ported (hand-calculated tests instead) |
 | Files affected | `src/variancelens/transform/allocate.py`, `config/allocation_rules.yaml`, `sql/marts/mart_cost_allocated.sql`, `sql/marts/mart_department_monthly.sql`, `tests/unit/test_allocate.py` |
 | Dependencies | M1-4, M1-6 |
 | Acceptance criteria | AC-REQ-007-1..4 |

@@ -216,10 +216,12 @@ def test_many_small_amounts_sum_exactly(tmp_path: Path) -> None:
 
 def table_fingerprint(wh: DuckDBWarehouse) -> dict[str, tuple]:
     def metrics(name: str) -> str:
-        if name == "mart_reconciliation":  # long format: one amount per cost metric
+        # long format: one row per cost metric
+        amount = {"mart_reconciliation": "amount", "mart_department_monthly": "total_cost"}.get(name)
+        if amount:
             return (
-                "SUM(CASE WHEN cost_metric = 'BilledCost' THEN amount END), "
-                "SUM(CASE WHEN cost_metric = 'EffectiveCost' THEN amount END)"
+                f"SUM(CASE WHEN cost_metric = 'BilledCost' THEN {amount} END), "
+                f"SUM(CASE WHEN cost_metric = 'EffectiveCost' THEN {amount} END)"
             )
         return "SUM(billed_cost), SUM(effective_cost)"
 
@@ -238,8 +240,14 @@ def test_models_run_twice_give_same_counts_and_totals_ac_req_004_3() -> None:
     assert first == second
     assert first["stg_billing"] == (663, Decimal("17035.18"), Decimal("17035.18"))
     assert first["mart_cost_monthly"][1:] == first["stg_billing"][1:]
-    # three layers (raw, staged, mart_cost_monthly), each carrying the full total once per metric
-    assert first["mart_reconciliation"] == (48, Decimal("51105.54"), Decimal("51105.54"))
+    assert first["mart_cost_allocated"] == first["stg_billing"]
+    # The shared pool is spread in 9-decimal shares, so department totals match to within the 0.01 tolerance.
+    staged_total = first["stg_billing"][1]
+    assert all(abs(t - staged_total) < Decimal("0.01") for t in first["mart_department_monthly"][1:])
+    # Layers raw, staged, mart_cost_monthly, allocated: once per source and once as 'ALL' (8 x the total);
+    # department: 'ALL' only (1 x). 104 rows = (2 sources + ALL) x 4 months x 4 layers x 2 metrics + 4 x 2.
+    assert first["mart_reconciliation"][0] == 104
+    assert all(abs(t - 9 * staged_total) < Decimal("0.01") for t in first["mart_reconciliation"][1:])
 
 
 def test_render_model_uses_raw_columns() -> None:

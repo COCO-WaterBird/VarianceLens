@@ -3,6 +3,9 @@
 -- EffectiveCost separately), each layer in mart_reconciliation has the same
 -- line count as 'raw' and a total less than {{ TOLERANCE }} away from it. A
 -- month or currency missing from a layer counts as 0 there, so it fails too.
+-- A layer is compared at the levels it has rows for: per source system and/or
+-- 'ALL' sources; a layer without line counts (department) is compared on
+-- amounts only.
 WITH keys AS (
   SELECT DISTINCT
     source_system,
@@ -15,7 +18,8 @@ WITH keys AS (
 layers AS (
   SELECT DISTINCT
     layer,
-    layer_rank
+    layer_rank,
+    source_system = 'ALL' AS all_sources
   FROM {{ ds }}.mart_reconciliation
   WHERE layer <> 'raw'
 ),
@@ -29,9 +33,14 @@ compared AS (
     k.billing_currency,
     k.cost_metric,
     COALESCE(o.amount, 0) - COALESCE(r.amount, 0) AS difference,
-    COALESCE(o.line_count, 0) - COALESCE(r.line_count, 0) AS line_difference
+    CASE
+      WHEN o.layer IS NULL THEN 0 - COALESCE(r.line_count, 0)
+      WHEN o.line_count IS NULL THEN 0
+      ELSE o.line_count - COALESCE(r.line_count, 0)
+    END AS line_difference
   FROM keys AS k
-  CROSS JOIN layers AS l
+  INNER JOIN layers AS l
+    ON l.all_sources = (k.source_system = 'ALL')
   LEFT JOIN {{ ds }}.mart_reconciliation AS r
     ON r.layer = 'raw'
     AND r.source_system = k.source_system
@@ -68,7 +77,7 @@ SELECT
             ', lines ', CAST(line_difference AS {{ STRING }})
           )
         FROM failed
-        ORDER BY ABS(difference) DESC, ABS(line_difference) DESC, layer_rank, source_system, billing_month, cost_metric
+        ORDER BY ROUND(ABS(difference), 2) DESC, ABS(line_difference) DESC, layer_rank, source_system, billing_month, cost_metric
         LIMIT 1
       ),
       ''

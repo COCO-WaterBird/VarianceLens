@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SQL_DIR = ROOT / "sql"
 SAMPLE_DIR = ROOT / "data" / "sample"
 ENV_FILE = ROOT / ".env"
+ALLOCATION_RULES_FILE = ROOT / "config" / "allocation_rules.yaml"
 
 # One dataset (BigQuery) or schema (DuckDB); layers are table-name prefixes: raw_, stg_, mart_.
 DEFAULT_DATASET = "variancelens"

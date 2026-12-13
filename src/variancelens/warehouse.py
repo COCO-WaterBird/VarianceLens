@@ -64,6 +64,19 @@ class Dialect:
         """An amount as text with exactly two decimals (``-0.01``, ``1601.35``), for check output."""
         raise NotImplementedError
 
+    def regex_match(self, expr: str, pattern: str) -> str:
+        """TRUE when ``pattern`` matches anywhere in ``expr`` (NULL when ``expr`` is NULL)."""
+        raise NotImplementedError
+
+    def json_str(self, json_expr: str, key: str) -> str:
+        """The string value of top-level ``key`` in a JSON object held as text."""
+        raise NotImplementedError
+
+    @staticmethod
+    def json_path(key: str) -> str:
+        # Quote the key so keys with spaces or a leading blank (" org") work.
+        return '$."' + key.replace('"', '\\"') + '"'
+
 
 class DuckDBDialect(Dialect):
     name = "duckdb"
@@ -84,6 +97,12 @@ class DuckDBDialect(Dialect):
     def money_str(self, money_expr: str) -> str:
         return f"CAST(CAST(ROUND({money_expr}, 2) AS DECIMAL(38, 2)) AS VARCHAR)"
 
+    def regex_match(self, expr: str, pattern: str) -> str:
+        return f"regexp_matches({expr}, {self.literal(pattern)})"
+
+    def json_str(self, json_expr: str, key: str) -> str:
+        return f"json_extract_string({json_expr}, {self.literal(self.json_path(key))})"
+
 
 class BigQueryDialect(Dialect):
     name = "bigquery"
@@ -94,6 +113,12 @@ class BigQueryDialect(Dialect):
     def money_str(self, money_expr: str) -> str:
         # ROUND keeps NUMERIC exact; FORMAT %f then prints the two decimals without a float detour.
         return f"FORMAT('%.2f', ROUND({money_expr}, 2))"
+
+    def regex_match(self, expr: str, pattern: str) -> str:
+        return f"REGEXP_CONTAINS({expr}, {self.literal(pattern)})"
+
+    def json_str(self, json_expr: str, key: str) -> str:
+        return f"JSON_VALUE({json_expr}, {self.literal(self.json_path(key))})"
 
 
 def render_sql(template: str, dialect: Dialect, dataset: str, sql_dir: Path = SQL_DIR, **context: Any) -> str:

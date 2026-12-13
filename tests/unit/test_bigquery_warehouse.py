@@ -213,10 +213,14 @@ def test_rebuild_twice_gives_identical_tables_and_totals(
     assert first == second
     summary = json.loads(first)
     # mart_cost_monthly by hand: FOCUS 11 groups x 4 months + Oct correction + Nov adjustment = 46; GCP 4 x 4 + 1 = 17.
-    # mart_reconciliation: 2 sources x 4 months x 3 layers x 2 cost metrics = 48.
+    # mart_cost_allocated: one row per staged line. mart_department_monthly: 4 months x 2 cost metrics x
+    # 6 departments (AI, Data, Engineering, Marketing, SRE, Unallocated; the pool is spread every month).
+    # mart_reconciliation: (2 sources + ALL) x 4 months x 4 layers x 2 metrics + department 4 x 2 = 104.
     assert summary["tables"] == {
+        "mart_cost_allocated": 663,
         "mart_cost_monthly": 63,
-        "mart_reconciliation": 48,
+        "mart_department_monthly": 48,
+        "mart_reconciliation": 104,
         "raw_budget": 20,
         "raw_focus_billing": 646,
         "raw_gcp_billing_export": 17,
