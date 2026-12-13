@@ -12,7 +12,7 @@ import logging
 from dataclasses import dataclass
 
 from ..config import SQL_DIR
-from ..warehouse import DuckDBWarehouse
+from ..warehouse import Warehouse
 
 log = logging.getLogger(__name__)
 
@@ -34,7 +34,7 @@ def check_files() -> list[str]:
     return sorted(f"{CHECKS_DIR}/{p.name}" for p in (SQL_DIR / CHECKS_DIR).glob("*.sql"))
 
 
-def _run_one(wh: DuckDBWarehouse, path: str) -> CheckResult:
+def _run_one(wh: Warehouse, path: str) -> CheckResult:
     try:
         rows = wh.query(wh.render(path))
         if len(rows) != 1:
@@ -50,7 +50,7 @@ def _run_one(wh: DuckDBWarehouse, path: str) -> CheckResult:
         )
 
 
-def run_checks(wh: DuckDBWarehouse) -> list[CheckResult]:
+def run_checks(wh: Warehouse) -> list[CheckResult]:
     results = []
     for path in check_files():
         result = _run_one(wh, path)

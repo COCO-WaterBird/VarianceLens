@@ -134,6 +134,7 @@ python scripts/download_sample.py                          # default source: ~49
 python scripts/download_sample.py --dataset sample-10000   # demo templates
 python scripts/synthesize_history.py                       # demo data (deterministic, fixed seed)
 uv run python scripts/make_sample.py                       # variancelens: rewrite the committed data/sample/ (synthetic, byte-identical)
+make rebuild                                               # variancelens: rebuild every table from data/sample/ (VARIANCELENS_BACKEND=duckdb|bigquery)
 ```
 
 ### Run tests

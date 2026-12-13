@@ -229,6 +229,43 @@ variance on real data, provide a budget CSV with `FINOPS_BUDGET_PATH`. The
 partial-month check then blocks, as it should, until a complete month of
 billing data is loaded.
 
+---
+
+## 8. `variancelens`: rebuild every table (BigQuery sandbox or local)
+
+`make rebuild` (= `uv run python -m variancelens rebuild`) loads
+`data/sample/` with load jobs (Parquet, `WRITE_TRUNCATE`), rebuilds
+`stg_billing` with `CREATE OR REPLACE TABLE`, runs the checks and prints a
+JSON summary: tables and row counts, cost totals per source, currency and
+metric, check results. Exit codes: 0 ok, 1 error, 2 blocking check failed
+(section 2). Running it twice must print the same summary.
+
+**First run on the BigQuery sandbox**
+
+1. Create a project in the Google Cloud console without billing (sandbox).
+2. In `.env`: `VARIANCELENS_BACKEND=bigquery`, `GCP_PROJECT_ID=<project id>`,
+   optionally `BQ_DATASET` (default `variancelens`) and `BQ_LOCATION`
+   (default `US`).
+3. Sign in: `gcloud auth application-default login`. No key files: leave
+   `GOOGLE_APPLICATION_CREDENTIALS` empty.
+4. `make rebuild`. The dataset is created if missing.
+5. Optional check of AC-REQ-003-4:
+   `VARIANCELENS_INTEGRATION=1 uv run pytest tests/integration -q`.
+
+Least privilege for a CI identity (Workload Identity Federation): BigQuery
+Job User on the project, BigQuery Data Editor on the `BQ_DATASET` dataset
+only.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `cannot connect to the warehouse: VARIANCELENS_BACKEND=bigquery needs GCP_PROJECT_ID` | project not set | set `GCP_PROJECT_ID` in `.env` |
+| `DefaultCredentialsError` or 403 on the first load | not signed in, or the account lacks the roles above | `gcloud auth application-default login`; check roles |
+| `Not found: Table ... was not found` after some weeks | sandbox tables expire after 60 days | `make rebuild` |
+| `... not found. Create it with: uv run python scripts/make_sample.py` | sample file missing or empty | run that command (it rewrites the committed files byte for byte) |
+| `Ambiguous reference to catalog or schema` (DuckDB) | DuckDB file named like the dataset | refused since REQ-003; use another `VARIANCELENS_DUCKDB_PATH` |
+
+Not yet done on a real sandbox: no run is recorded (REQ-003 matrix row).
+
 ## Escalation
 
 Data questions -> FinOps data owner. Allocation disputes -> the budget owner

@@ -16,9 +16,9 @@ lint:
 test:
 	uv run pytest -q --ignore=tests/integration
 
+# Rebuild every table from data/sample/ in the configured warehouse (VARIANCELENS_BACKEND, GCP_PROJECT_ID, BQ_DATASET).
 rebuild:
-	@echo "make rebuild is not implemented yet (REQ-003, REQ-004): it will rebuild every table from data/sample/." >&2
-	@exit 1
+	uv run python -m variancelens rebuild
 
 demo:
 	@echo "make demo is not implemented yet (REQ-012): it will rebuild and write a verified report." >&2

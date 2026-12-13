@@ -7,13 +7,13 @@ the columns the raw tables actually have, so a FOCUS file from another version
 
 from __future__ import annotations
 
-from ..warehouse import DuckDBWarehouse, optional_column
+from ..warehouse import Warehouse, optional_column
 
 STAGING_SQL = "variancelens/staging/stg_billing.sql"
 RAW_TABLES = ("raw_focus_billing", "raw_gcp_billing_export")
 
 
-def render_staging(wh: DuckDBWarehouse) -> str:
+def render_staging(wh: Warehouse) -> str:
     columns = {table: wh.columns(table) for table in RAW_TABLES}
     missing = [table for table, cols in columns.items() if not cols]
     if missing:
@@ -25,6 +25,6 @@ def render_staging(wh: DuckDBWarehouse) -> str:
     )
 
 
-def build_staging(wh: DuckDBWarehouse) -> None:
+def build_staging(wh: Warehouse) -> None:
     """Create or replace ``stg_billing`` from the raw tables."""
     wh.execute(render_staging(wh))
