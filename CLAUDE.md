@@ -1,4 +1,4 @@
-@AGENTS.md
+@./AGENTS.md
 
 项目说明、命令、架构和不变量见上面导入的 AGENTS.md（所有 AI 助手共用）。本文件只放 Claude Code 专用的补充规则；两者冲突时以本文件为准。
 
@@ -13,3 +13,6 @@
 - 改了 SQL、`config/allocation_rules.yaml` 或 `prompts/` 后，按 AGENTS.md 的“Invariants”一节检查版本号、测试和文档是否需要同步更新
 - 每个修复在 `CHANGELOG.md` 记一行
 - 只有我要求时才 commit / push；commit 前先从 `main` 切分支
+
+## Local context
+If a `.agent/` directory exists, read all files in it before starting work.
