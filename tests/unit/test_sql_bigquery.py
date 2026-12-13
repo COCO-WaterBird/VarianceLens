@@ -1,4 +1,4 @@
-"""NFR-001 / REQ-003 groundwork: every variancelens SQL file renders and parses as BigQuery SQL.
+"""AC-REQ-003-1: every variancelens SQL file renders and parses as BigQuery SQL.
 
 No credentials needed: sqlglot parses the rendered text. Catches syntax that
 only DuckDB accepts and any DML the BigQuery sandbox would reject.
@@ -13,8 +13,8 @@ import sqlglot
 from sqlglot import exp
 
 from variancelens.config import SAMPLE_DIR, SQL_DIR
+from variancelens.transform.models import MODELS
 from variancelens.transform.quality import check_files
-from variancelens.transform.staging import STAGING_SQL
 from variancelens.warehouse import BigQueryDialect, optional_column, render_sql
 
 
@@ -33,7 +33,7 @@ def render_bigquery(template: str, focus_columns: list[str]) -> str:
     )
 
 
-ALL_FILES = [STAGING_SQL, *check_files()]
+ALL_FILES = [*(m.path for m in MODELS), *check_files()]
 
 
 def test_every_variancelens_sql_file_is_tested() -> None:
@@ -43,7 +43,7 @@ def test_every_variancelens_sql_file_is_tested() -> None:
 
 @pytest.mark.parametrize("template", ALL_FILES)
 @pytest.mark.parametrize("without", [None, "ProviderName"])
-def test_renders_and_parses_as_bigquery_without_dml(template: str, without: str | None) -> None:
+def test_renders_and_parses_as_bigquery_without_dml_ac_req_003_1(template: str, without: str | None) -> None:
     focus_columns = [c for c in header("focus_billing.csv") if c != without]
     sql = render_bigquery(template, focus_columns)
     tree = sqlglot.parse_one(sql, read="bigquery")

@@ -105,7 +105,7 @@ rebuild.
 |---|---|
 | Business objective | every figure traceable to versioned SQL |
 | Current gap | money in FLOAT64 (G-07); code lives in `finops_reporter` |
-| Proposed implementation | port the model registry and marts; dialect type `{{ MONEY }}` = `NUMERIC` / `DECIMAL(38, 9)`; `Decimal` at Python boundaries |
+| Proposed implementation | port the model registry and marts; dialect type `{{ MONEY }}` = `NUMERIC` / `DECIMAL(38, 9)`; `Decimal` at Python boundaries. As built (2026-12-13): registry plus the pre-allocation `mart_cost_monthly`; department marts come with REQ-007, which also proves AC-REQ-004-2 |
 | Files affected | `sql/marts/*`, `src/variancelens/transform/models.py`, `src/variancelens/warehouse.py`, `tests/unit/test_models.py` |
 | Dependencies | M1-2, M1-3 |
 | Acceptance criteria | AC-REQ-004-1..3 |

@@ -95,6 +95,15 @@ credits (netted into both billed and effective cost) and of contracted cost
 (= cost before credits) follows the FOCUS definitions but is **not verified
 against a live export or the FOCUS converters**.
 
+### Marts (dataset `variancelens`)
+
+Built in registry order by `variancelens.transform.models.build_models`
+(`MODELS` lists every staging and mart file with the tables it reads).
+
+| Table | Grain | Columns |
+|---|---|---|
+| `mart_cost_monthly` | billing_month x billing_currency x source_system x provider_name x sub_account_id x sub_account_name x service_category x service_name x charge_category x charge_class | the grain columns, `line_count`, and `billed_cost`, `effective_cost`, `list_cost`, `contracted_cost` each summed on its own (exact decimal). Before allocation; corrections stay identifiable through `charge_class` |
+
 Cost-semantics checks on `stg_billing` (`sql/variancelens/checks/`):
 `charge_category_values` (warn), `effective_equals_billed_credit_tax`,
 `commitment_purchase_effective_zero`,
