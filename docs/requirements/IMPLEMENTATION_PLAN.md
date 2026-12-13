@@ -135,7 +135,7 @@ rebuild.
 |---|---|
 | Business objective | finance can trust that nothing is lost or counted twice |
 | Current gap | EffectiveCost only; no report-total check |
-| Proposed implementation | reconciliation per metric (BilledCost and EffectiveCost separately, never summed): raw -> staged -> allocated -> department -> report, within 0.01. As built (2026-12-13): `mart_reconciliation` (one row per layer, source, month, currency and metric) and check 11 over the layers that exist (raw, staged, `mart_cost_monthly`); REQ-007 adds the allocated and department layers, REQ-009 the report total |
+| Proposed implementation | reconciliation per metric (BilledCost and EffectiveCost separately, never summed): raw -> staged -> allocated -> department -> report, within 0.01. As built (2026-12-13): `mart_reconciliation` (one row per layer, source, month, currency and metric) and check 11 over the layers that exist (raw, staged, `mart_cost_monthly`); REQ-007 adds the allocated and department layers (done), REQ-009 the report total (done, checked in `variance.find_variances`) |
 | Files affected | `sql/checks/05_allocation_reconciles.sql` (ported, extended), new report-total check, `tests/unit/test_reconcile.py` |
 | Dependencies | M1-4 (allocation join comes in M1-7; the check is extended there) |
 | Acceptance criteria | AC-REQ-006-1..3 |
@@ -165,7 +165,7 @@ rebuild.
 |---|---|
 | Business objective | leadership sees where spend differs from plan and why |
 | Current gap | metric hard-coded and not named; MoM skips missing months; corrections counted as current (G-06, G-11) |
-| Proposed implementation | setting `cost_metric` (default EffectiveCost) named on every figure; month spine so a missing month gives $0.00 prior; ChargeClass Correction excluded from variance and shown separately; budget and period-over-period variance with drivers and thresholds |
+| Proposed implementation | setting `cost_metric` (default EffectiveCost) named on every figure; month spine so a missing month gives $0.00 prior; ChargeClass Correction excluded from variance and shown separately; budget and period-over-period variance with drivers and thresholds. As built (2026-12-13): MoM lives in `mart_budget_variance` (no separate `mart_mom`); period-over-period runs as parameterised queries in `sql/variancelens/analysis/` (any window length, not stored); thresholds in a new `config/variance_thresholds.yaml` (version 1) because `config/thresholds.yaml` is still read by `finops_reporter` and is scaled for its 12-month demo; the report total is checked against the staged total in `variance.find_variances` (AC-REQ-006-3, exit 2 on failure); sample budgets regenerated to include GCP native and shared cost, so only the injected Marketing overrun is flagged; command `python -m variancelens variance` prints the facts JSON (no report yet: REQ-012) |
 | Files affected | `sql/marts/mart_budget_variance.sql`, `mart_mom.sql`, `mart_variance_drivers.sql`, `src/variancelens/variance/`, `config/thresholds.yaml` (version bump), `tests/unit/test_variance.py` |
 | Dependencies | M1-7 |
 | Acceptance criteria | AC-REQ-009-1..4 |

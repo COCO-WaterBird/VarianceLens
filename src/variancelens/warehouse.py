@@ -72,6 +72,11 @@ class Dialect:
         """The string value of top-level ``key`` in a JSON object held as text."""
         raise NotImplementedError
 
+    def month_spine(self, from_clause: str, first_month: str, last_month: str) -> str:
+        """``SELECT billing_month`` for every month from ``first_month`` to ``last_month`` (``YYYY-MM`` columns
+        of the one-row ``from_clause``), so a month without cost still gets a row."""
+        raise NotImplementedError
+
     @staticmethod
     def json_path(key: str) -> str:
         # Quote the key so keys with spaces or a leading blank (" org") work.
@@ -103,6 +108,15 @@ class DuckDBDialect(Dialect):
     def json_str(self, json_expr: str, key: str) -> str:
         return f"json_extract_string({json_expr}, {self.literal(self.json_path(key))})"
 
+    def month_spine(self, from_clause: str, first_month: str, last_month: str) -> str:
+        # The list form of generate_series: DuckDB table functions cannot take column arguments.
+        return (
+            f"SELECT strftime(month_start, '%Y-%m') AS billing_month FROM ("
+            f"SELECT unnest(generate_series(CAST(CONCAT({first_month}, '-01') AS TIMESTAMP), "
+            f"CAST(CONCAT({last_month}, '-01') AS TIMESTAMP), INTERVAL 1 MONTH)) AS month_start "
+            f"FROM {from_clause}) AS spine"
+        )
+
 
 class BigQueryDialect(Dialect):
     name = "bigquery"
@@ -120,6 +134,13 @@ class BigQueryDialect(Dialect):
     def json_str(self, json_expr: str, key: str) -> str:
         return f"JSON_VALUE({json_expr}, {self.literal(self.json_path(key))})"
 
+    def month_spine(self, from_clause: str, first_month: str, last_month: str) -> str:
+        return (
+            f"SELECT FORMAT_DATE('%Y-%m', month_start) AS billing_month FROM {from_clause}, "
+            f"UNNEST(GENERATE_DATE_ARRAY(CAST(CONCAT({first_month}, '-01') AS DATE), "
+            f"CAST(CONCAT({last_month}, '-01') AS DATE), INTERVAL 1 MONTH)) AS month_start"
+        )
+
 
 def render_sql(template: str, dialect: Dialect, dataset: str, sql_dir: Path = SQL_DIR, **context: Any) -> str:
     """Render a template (path relative to ``sql_dir``) for one dialect."""
@@ -135,6 +156,7 @@ def render_sql(template: str, dialect: Dialect, dataset: str, sql_dir: Path = SQ
         "lit": dialect.literal,
         "month_str": dialect.month_str,
         "money_str": dialect.money_str,
+        "month_spine": dialect.month_spine,
         "TOLERANCE": RECONCILIATION_TOLERANCE,
     }
     ctx.update(context)

@@ -393,14 +393,6 @@ def generate(rng: random.Random) -> tuple[list[dict[str, str]], list[dict[str, s
               resource=("projects/proj-sample-data/buckets/archive", "archive"), sku="SKU-CLOUD-STORAGE",
               budget_department="Data")
 
-    # 13: budget = 105% of each department's baseline (anomalies removed), mean over months, up to 10.
-    budget_rows = []
-    for department in sorted(DAILY):
-        mean = sum(w.budget_base[(department, m)] for m in MONTHS) / len(MONTHS)
-        budget = (mean * Decimal("1.05") / 10).quantize(Decimal(1), ROUND_CEILING) * 10
-        budget_rows += [{"department": department, "month": m, "budget_usd": money(budget.quantize(CENT))}
-                        for m in MONTHS]
-
     anomalies = {
         "seed": SEED,
         "anomalies": [
@@ -414,12 +406,49 @@ def generate(rng: random.Random) -> tuple[list[dict[str, str]], list[dict[str, s
              "detail": "ChargeClass Correction for a 2026-09 charge: not a 2026-10 variance"},
         ],
     }
-    return w.rows, budget_rows, anomalies
+    return w.rows, w.budget_base, anomalies
+
+
+# business_unit label of the GCP export -> department (the allocation rules match the suffix)
+GCP_LABEL_DEPARTMENT = {"NorthData": "Data", "SouthEngineering": "Engineering"}
+
+
+def budgets(budget_base: dict[tuple[str, str], Decimal], focus_rows: list[dict[str, str]],
+            gcp_rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    """13: budget = 105% of each department's expected monthly cost, mean over months, rounded up to 10.
+
+    Expected cost = the department's baseline FOCUS cost (anomalies removed) + its GCP export usage net of
+    credits + its proportional share of the month's shared pool (as the allocation spreads it). This is the
+    plan the synthetic organisation would have written; only the injected anomalies should exceed it.
+    """
+    base = defaultdict(Decimal, budget_base)
+    for row in gcp_rows:
+        department = GCP_LABEL_DEPARTMENT.get(json.loads(row["labels"]).get("business_unit", "")) \
+            if row["labels"] else None
+        if department and row["cost_type"] == "regular":
+            month = f"{row['invoice_month'][:4]}-{row['invoice_month'][4:]}"
+            base[(department, month)] += Decimal(row["cost"]) + Decimal(row["credits_amount"])
+    pool = defaultdict(Decimal)
+    for row in focus_rows:
+        if row["x_RecordType"] == "usage_shared":
+            pool[row["BillingPeriodStart"][:7]] += Decimal(row["EffectiveCost"])
+    for month in MONTHS:
+        month_base = sum((base[(d, month)] for d in DAILY), ZERO)
+        shares = {d: pool[month] * base[(d, month)] / month_base for d in DAILY}
+        for department, share in shares.items():
+            base[(department, month)] += share
+    rows = []
+    for department in sorted(DAILY):
+        mean = sum(base[(department, m)] for m in MONTHS) / len(MONTHS)
+        budget = (mean * Decimal("1.05") / 10).quantize(Decimal(1), ROUND_CEILING) * 10
+        rows += [{"department": department, "month": m, "budget_usd": money(budget.quantize(CENT))} for m in MONTHS]
+    return rows
 
 
 def write(out_dir: Path) -> list[Path]:
-    rows, budget_rows, anomalies = generate(random.Random(SEED))
+    rows, budget_base, anomalies = generate(random.Random(SEED))
     gcp_rows = gcp_export(random.Random(SEED + 1))  # own stream: the FOCUS file does not change with it
+    budget_rows = budgets(budget_base, rows, gcp_rows)
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = [out_dir / "focus_billing.csv", out_dir / "budget.csv", out_dir / "known_anomalies.json",
              out_dir / "gcp_billing_export.csv"]

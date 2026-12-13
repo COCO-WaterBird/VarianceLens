@@ -1,0 +1,30 @@
+# When is a variance worth a finance leader's attention? (variancelens, REQ-009)
+#
+# A department-month is flagged only when BOTH the percentage and the dollar
+# condition hold: a large percentage of a tiny amount, or a small percentage
+# of a huge one, is noise.
+#
+# Dollar amounts are in the billing currency and sized for the organisation the
+# data describes. data/sample/ is a small synthetic organisation (about $4,000
+# a month across five departments), so the amounts are lower than in
+# config/thresholds.yaml, which the older finops_reporter package uses for its
+# larger synthetic demo. Bump `version` on every change.
+version: 1
+
+budget_variance:
+  over_budget:            # actual above budget (unfavourable)
+    min_pct: 10.0
+    min_amount: 100
+  under_budget:           # actual well below budget (favourable, but may mean
+    min_pct: 15.0         # a stalled project or a budget that is too high)
+    min_amount: 100
+
+month_over_month:         # a big swing against the previous month, even inside budget
+  min_pct: 25.0
+  min_amount: 150
+
+unallocated:              # tagging hygiene: share of the month's total cost
+  max_pct_of_total: 5.0
+
+# How many service-level drivers to report per flagged department.
+drivers_per_department: 3

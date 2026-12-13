@@ -8,8 +8,13 @@ them. Running it twice gives the same tables, row counts and totals.
 It prints a JSON summary (tables and row counts, cost totals per source,
 currency and metric, check results) so two runs can be compared with diff.
 
+``python -m variancelens variance --month YYYY-MM [--metric BilledCost]
+[--period-months 3]`` reads the rebuilt tables, reruns the checks and prints
+the variance facts of the month (REQ-009) as JSON; nothing is printed when a
+blocking check fails or the reported total does not reconcile.
+
 Exit codes: 0 ok (warnings allowed), 1 error, 2 a blocking ('error') check
-failed.
+failed or the reported total does not reconcile.
 """
 
 from __future__ import annotations
@@ -22,10 +27,11 @@ from dataclasses import asdict, dataclass
 from decimal import Decimal
 from pathlib import Path
 
-from .config import SAMPLE_DIR, Settings
+from .config import COST_METRICS, SAMPLE_DIR, Settings
 from .ingest.load import load_sample
 from .transform.models import build_models
 from .transform.quality import CheckResult, blocking_failures, run_checks
+from .variance.analysis import ReconciliationError, find_variances, period_over_period, to_json
 from .warehouse import Warehouse, connect
 
 log = logging.getLogger(__name__)
@@ -86,6 +92,12 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     rebuild_cmd = sub.add_parser("rebuild", help="rebuild every table from data/sample/ and run the checks")
     rebuild_cmd.add_argument("--sample-dir", type=Path, default=SAMPLE_DIR)
+    variance_cmd = sub.add_parser("variance", help="print the variance facts of a month as JSON (after rebuild)")
+    variance_cmd.add_argument("--month", required=True, help="billing month, YYYY-MM")
+    variance_cmd.add_argument("--metric", choices=COST_METRICS, help="default: VARIANCELENS_COST_METRIC")
+    variance_cmd.add_argument(
+        "--period-months", type=int, help="also compare the N months ending at --month with the N months before"
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args(argv)
     logging.basicConfig(
@@ -98,6 +110,8 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         log.error("cannot connect to the warehouse: %s", exc)
         return EXIT_ERROR
+    if args.command == "variance":
+        return _variance(wh, args.month, args.metric or settings.cost_metric, args.period_months)
     try:
         summary = rebuild(wh, args.sample_dir)
     except Exception as exc:
@@ -111,6 +125,30 @@ def main(argv: list[str] | None = None) -> int:
         names = ", ".join(r.check_name for r in blocking_failures(summary.checks))
         log.error("blocking checks failed: %s (see docs/runbook.md section 2)", names)
         return EXIT_DQ
+    return EXIT_OK
+
+
+def _variance(wh: Warehouse, month: str, metric: str, period_months: int | None) -> int:
+    try:
+        blocking = blocking_failures(run_checks(wh))
+        if blocking:
+            log.error(
+                "blocking checks failed: %s; no variance is reported (docs/runbook.md section 2)",
+                ", ".join(r.check_name for r in blocking),
+            )
+            return EXIT_DQ
+        facts = find_variances(wh, month, metric)
+        if period_months:
+            facts["period_over_period"] = period_over_period(wh, month, period_months, metric)
+    except ReconciliationError as exc:
+        log.error("%s", exc)
+        return EXIT_DQ
+    except Exception as exc:
+        log.error("variance for %s failed: %s (run `make rebuild` first if tables are missing)", month, exc)
+        return EXIT_ERROR
+    finally:
+        wh.close()
+    print(to_json(facts))
     return EXIT_OK
 
 

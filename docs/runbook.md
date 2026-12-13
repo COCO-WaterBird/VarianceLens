@@ -273,6 +273,24 @@ only.
 
 Not yet done on a real sandbox: no run is recorded (REQ-003 matrix row).
 
+## 9. `variancelens`: variance facts for a month
+
+`uv run python -m variancelens variance --month 2026-11` (optional
+`--metric BilledCost`, default from `VARIANCELENS_COST_METRIC`, and
+`--period-months 3` for period-over-period) runs the checks on the tables
+`make rebuild` built and prints the facts JSON: budget variance,
+month-over-month, drivers and findings per department, every figure labelled
+with its cost metric and currency. Thresholds: `config/variance_thresholds.yaml`.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| exit 2, nothing on stdout, a `[FAIL]` check in the log | a blocking check failed | section 2, then `make rebuild` |
+| exit 2, `ReconciliationError: reported total ... != staged total ...` | the report total differs from `stg_billing` by 0.01 or more (AC-REQ-006-3) | compare the layers in `mart_reconciliation` for that month; never send the figures |
+| exit 1, `no billing lines for <month>` | month not in the data | pick a month the data covers, or rebuild |
+| exit 1, `<month> has 2 billing currencies` | a second currency in the month | not supported until FX conversion exists; report per currency |
+| `availability.*.available: false` | no budget rows, no earlier month, or a partial month | not an error; the reason is in the facts |
+| `Unallocated` alert every month on the sample | tax lines match no allocation rule | expected on the sample (open decision); add a rule if tax should be allocated |
+
 ## Escalation
 
 Data questions -> FinOps data owner. Allocation disputes -> the budget owner

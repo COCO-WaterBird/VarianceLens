@@ -135,6 +135,7 @@ python scripts/download_sample.py --dataset sample-10000   # demo templates
 python scripts/synthesize_history.py                       # demo data (deterministic, fixed seed)
 uv run python scripts/make_sample.py                       # variancelens: rewrite the committed data/sample/ (synthetic, byte-identical)
 make rebuild                                               # variancelens: rebuild every table from data/sample/ (VARIANCELENS_BACKEND=duckdb|bigquery)
+uv run python -m variancelens variance --month 2026-11     # variancelens: variance facts JSON (--metric BilledCost|EffectiveCost, --period-months N); exit 2 if a check or the report total fails
 ```
 
 ### Run tests
@@ -213,7 +214,7 @@ BigQuery SQL with sqlglot.
 * `config/` - `allocation_rules.yaml`, `thresholds.yaml`, `focus_validator_overrides.yaml`
 * `data/` - `budget.csv` (synthetic demo, committed); `raw/` (downloads, `focus_gcp/` extract) and `synthetic/*.parquet` (generated, ignored); `synthetic/known_anomalies.json`
 * `sql/raw/`, `sql/staging/`, `sql/marts/`, `sql/checks/` - all SQL, shared by both backends
-* `sql/variancelens/` - SQL of the `variancelens` package (templates use `{{ ds }}`, `{{ MONEY }}`, `{{ TIMESTAMP }}`, `col()`, `month_str()`, `money_str()`, `{{ TOLERANCE }}` = `config.RECONCILIATION_TOLERANCE`); every file must render and parse as BigQuery (`tests/unit/test_sql_bigquery.py`)
+* `sql/variancelens/` - SQL of the `variancelens` package (templates use `{{ ds }}`, `{{ MONEY }}`, `{{ TIMESTAMP }}`, `col()`, `month_str()`, `money_str()`, `month_spine()` (one row per month, so a missing month is 0, not skipped), `{{ TOLERANCE }}` = `config.RECONCILIATION_TOLERANCE`; `analysis/` holds parameterised queries run by `variancelens.variance`, thresholds in `config/variance_thresholds.yaml`, cost metric from `VARIANCELENS_COST_METRIC`); every file must render and parse as BigQuery (`tests/unit/test_sql_bigquery.py`)
 * `src/finops_reporter/` - pipeline modules
 * `prompts/` - versioned LLM prompts (front matter with `version`)
 * `scripts/` - data download, synthesis, export, validator, failure simulation, GCP setup

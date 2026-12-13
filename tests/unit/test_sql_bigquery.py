@@ -33,10 +33,21 @@ def render_bigquery(template: str, focus_columns: list[str]) -> str:
         col=optional_column(focus_columns),
         gcp_col=optional_column(header("gcp_billing_export.csv")),
         **template_vars(load_rules(), dialect),  # the committed allocation rules
+        **PERIOD_PARAMS,  # the parameters of the analysis queries
     )
 
 
-ALL_FILES = [*(m.path for m in MODELS), *check_files()]
+PERIOD_PARAMS = {
+    "current_first": "2026-10",
+    "current_last": "2026-11",
+    "prior_first": "2026-08",
+    "prior_last": "2026-09",
+    "cost_metric": "BilledCost",
+    "currency": "USD",
+    "top_n": 3,
+}
+ANALYSIS_FILES = sorted(str(p.relative_to(SQL_DIR)) for p in (SQL_DIR / "variancelens" / "analysis").glob("*.sql"))
+ALL_FILES = [*(m.path for m in MODELS), *check_files(), *ANALYSIS_FILES]
 
 
 def test_every_variancelens_sql_file_is_tested() -> None:
