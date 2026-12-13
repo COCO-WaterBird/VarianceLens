@@ -4,6 +4,7 @@ One line per change or fix. Newest first.
 
 ## 2026-12-13
 
+- REQ-004: model registry (`variancelens.transform.models.MODELS`) builds every staging and mart table in dependency order; tests check that it covers every file and matches each file's table references. First mart `mart_cost_monthly` (month x source x sub-account x service x charge category and class; each metric summed on its own, exact decimals). `make rebuild` builds all models [REQ-004].
 - REQ-003: `variancelens` BigQuery backend (Parquet load jobs with WRITE_TRUNCATE, DDL only, ADC auth) behind the same `Warehouse` methods as DuckDB; settings `VARIANCELENS_BACKEND`, `GCP_PROJECT_ID`, `BQ_DATASET`, `BQ_LOCATION`, `VARIANCELENS_DUCKDB_PATH`; `make rebuild` prints a JSON summary and exits 0 / 1 / 2. Manual sandbox test in `tests/integration/` [REQ-003].
 - Fix: a DuckDB file named like the dataset (`variancelens.duckdb`) made every query ambiguous; the default is now `data/local_warehouse.duckdb` and such names are refused [REQ-003].
 - REQ-002: `variancelens.stg_billing` stages FOCUS lines and a synthetic Google Cloud native export (`data/sample/gcp_billing_export.csv`) as one FOCUS 1.2-shaped table; GCP credits are netted into both BilledCost and EffectiveCost (the old mapping excluded them from billed cost); provider falls back to ServiceProviderName so FOCUS 1.4+ files stage; no amount-based de-duplication. Five checks: ChargeCategory values (warn) and four FOCUS cost-semantics rules (error) [REQ-002].

@@ -212,7 +212,9 @@ def test_rebuild_twice_gives_identical_tables_and_totals(
     assert (first_code, second_code) == (pipeline.EXIT_OK, pipeline.EXIT_OK)
     assert first == second
     summary = json.loads(first)
+    # mart_cost_monthly by hand: FOCUS 11 groups x 4 months + Oct correction + Nov adjustment = 46; GCP 4 x 4 + 1 = 17.
     assert summary["tables"] == {
+        "mart_cost_monthly": 63,
         "raw_budget": 20,
         "raw_focus_billing": 646,
         "raw_gcp_billing_export": 17,

@@ -276,6 +276,13 @@ the check table in `docs/runbook.md`.
 3. Document the table and its grain in `docs/architecture.md` and its columns in `docs/data_dictionary.md`.
 4. Add a hand-calculated test against `tiny_wh`.
 
+In the `variancelens` package: create `sql/variancelens/marts/mart_<name>.sql`
+as `CREATE OR REPLACE TABLE {{ ds }}.mart_<name> AS SELECT ...` (money as
+`{{ MONEY }}`), append a `Model` with its `depends_on` to `MODELS` in
+`src/variancelens/transform/models.py`, document it in
+`docs/data_dictionary.md`, and add a hand-calculated test (see
+`tests/unit/test_models.py`); the registry tests fail until all of this matches.
+
 ### Adding a dialect helper
 
 When DuckDB and BigQuery need different syntax, add a method to `Dialect` and

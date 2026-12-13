@@ -1,7 +1,7 @@
 """Command line entry points for VarianceLens.
 
 ``python -m variancelens rebuild`` (also ``make rebuild``) rebuilds every table
-from ``data/sample/``: load the raw tables, build staging, run the checks. On
+from ``data/sample/``: load the raw tables, build every model (staging and marts), run the checks. On
 the BigQuery sandbox, tables expire after 60 days; this one command restores
 them. Running it twice gives the same tables, row counts and totals.
 
@@ -24,8 +24,8 @@ from pathlib import Path
 
 from .config import SAMPLE_DIR, Settings
 from .ingest.load import load_sample
+from .transform.models import build_models
 from .transform.quality import CheckResult, blocking_failures, run_checks
-from .transform.staging import build_staging
 from .warehouse import Warehouse, connect
 
 log = logging.getLogger(__name__)
@@ -60,7 +60,7 @@ def _money(value: Decimal | None) -> str:
 def rebuild(wh: Warehouse, sample_dir: Path = SAMPLE_DIR) -> RebuildSummary:
     """Rebuild every table from the sample files and report what is there."""
     load_sample(wh, sample_dir)
-    build_staging(wh)
+    build_models(wh)
     checks = run_checks(wh)
     tables = {name: wh.query(f"SELECT COUNT(*) FROM {wh.table(name)}")[0][0] for name in wh.table_names()}
     rows = wh.query(
