@@ -13,6 +13,7 @@ import sqlglot
 from sqlglot import exp
 
 from variancelens.config import SAMPLE_DIR, SQL_DIR
+from variancelens.transform.allocate import load_rules, template_vars
 from variancelens.transform.models import MODELS
 from variancelens.transform.quality import check_files
 from variancelens.warehouse import BigQueryDialect, optional_column, render_sql
@@ -24,12 +25,14 @@ def header(file_name: str) -> list[str]:
 
 
 def render_bigquery(template: str, focus_columns: list[str]) -> str:
+    dialect = BigQueryDialect()
     return render_sql(
         template,
-        BigQueryDialect(),
+        dialect,
         "variancelens",
         col=optional_column(focus_columns),
         gcp_col=optional_column(header("gcp_billing_export.csv")),
+        **template_vars(load_rules(), dialect),  # the committed allocation rules
     )
 
 

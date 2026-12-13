@@ -1,7 +1,8 @@
 """REQ-006 Cost Reconciliation: mart_reconciliation and checks/11_cost_reconciliation.sql.
 
-Layers so far: raw, staged, mart_cost_monthly. Allocation and department
-layers arrive with REQ-007, the report total with REQ-009 (AC-REQ-006-3).
+Layers so far: raw, staged, mart_cost_monthly, allocated (per source and
+'ALL'), department ('ALL' only, no line count). The report total arrives with
+REQ-009 (AC-REQ-006-3).
 """
 
 from __future__ import annotations
@@ -17,8 +18,10 @@ from variancelens.transform.models import MODELS, build_models, render_model
 from variancelens.transform.quality import CheckResult, run_checks
 from variancelens.warehouse import BigQueryDialect, DuckDBWarehouse, render_sql
 
-LAYERS = {"raw", "staged", "mart_cost_monthly"}
+SOURCE_LAYERS = {"raw", "staged", "mart_cost_monthly", "allocated"}
+ALL_LAYERS = SOURCE_LAYERS | {"department"}
 METRICS = {"BilledCost", "EffectiveCost"}
+CENT = Decimal("0.01")
 
 
 def rebuild_from(wh: DuckDBWarehouse, *names: str) -> None:
@@ -51,12 +54,15 @@ def test_every_layer_equals_raw_per_month_metric_and_currency_ac_req_006_1(sampl
     by_key: dict[tuple, dict[str, tuple[int, Decimal]]] = {}
     for layer, source, month, currency, metric, lines, amount in rows:
         by_key.setdefault((source, month, currency, metric), {})[layer] = (lines, amount)
-    # 2 sources x 4 months (2026-08..11) x 2 metrics, each in all 3 layers
-    assert len(by_key) == 16
+    # (2 sources + ALL) x 4 months (2026-08..11) x 2 metrics
+    assert len(by_key) == 24
     assert {k[3] for k in by_key} == METRICS
     for key, layers in by_key.items():
-        assert set(layers) == LAYERS, key
-        assert layers["staged"] == layers["raw"] == layers["mart_cost_monthly"], key
+        assert set(layers) == (ALL_LAYERS if key[0] == "ALL" else SOURCE_LAYERS), key
+        assert layers["staged"] == layers["raw"] == layers["mart_cost_monthly"] == layers["allocated"], key
+        if key[0] == "ALL":  # shared pool spread in 9-decimal shares: equal within the tolerance
+            lines, amount = layers["department"]
+            assert lines is None and abs(amount - layers["raw"][1]) < CENT, key
 
     def raw_total(source: str, metric: str) -> tuple[int, Decimal]:
         found = [v["raw"] for k, v in by_key.items() if k[0] == source and k[3] == metric]
@@ -70,7 +76,8 @@ def test_every_layer_equals_raw_per_month_metric_and_currency_ac_req_006_1(sampl
 
     check = reconciliation(sample_wh)
     assert (check.passed, check.severity) == (True, "error")
-    assert check.observed == "0 of 32 totals differ from raw"  # 8 source-months x 2 metrics x 2 layers
+    # per source: 8 source-months x 2 metrics x 3 layers = 48; ALL: 4 months x 2 metrics x 4 layers = 32
+    assert check.observed == "0 of 80 totals differ from raw"
 
 
 FOCUS_HEADER = [
@@ -108,7 +115,7 @@ def test_hand_calculated_reconciliation_rows_ac_req_006_1(tmp_path: Path) -> Non
         build_models(wh)
         rows = wh.query(
             f"SELECT source_system, billing_month, cost_metric, line_count, amount "
-            f"FROM {wh.table('mart_reconciliation')} WHERE layer = 'raw' "
+            f"FROM {wh.table('mart_reconciliation')} WHERE layer = 'raw' AND source_system <> 'ALL' "
             f"ORDER BY source_system, billing_month, cost_metric"
         )
         # Oct: R1. Nov billed: 0 - 10; Nov effective: 30 - 10. GCP: 50 - 5 for both metrics.
@@ -120,29 +127,38 @@ def test_hand_calculated_reconciliation_rows_ac_req_006_1(tmp_path: Path) -> Non
             ("GCP_NATIVE", "2026-11", "BilledCost", 1, Decimal("45.00")),
             ("GCP_NATIVE", "2026-11", "EffectiveCost", 1, Decimal("45.00")),
         ]
-        assert reconciliation(wh).observed == "0 of 12 totals differ from raw"  # 3 source-months x 2 x 2
+        # per source: 3 source-months x 2 metrics x 3 layers = 18; ALL: 2 months x 2 metrics x 4 layers = 16
+        assert reconciliation(wh).observed == "0 of 34 totals differ from raw"
     finally:
         wh.close()
 
 
-def test_dropped_line_fails_with_the_difference_ac_req_006_2(sample_wh: DuckDBWarehouse) -> None:
-    """AC-REQ-006-2: one line lost after raw fails the check (error); observed shows the difference.
-
-    The allocation layer does not exist yet (REQ-007), so the line is dropped from staging; the same
-    check covers the allocated layer once REQ-007 adds it.
-    """
-    stg = sample_wh.table("stg_billing")
-    assert sample_wh.query(f"SELECT billed_cost, effective_cost FROM {stg} WHERE line_id = 'L000001'") == [
+def test_line_dropped_from_allocation_fails_with_the_difference_ac_req_006_2(sample_wh: DuckDBWarehouse) -> None:
+    """AC-REQ-006-2: one line deliberately dropped from allocation fails the check (error); observed shows it."""
+    allocated = sample_wh.table("mart_cost_allocated")
+    assert sample_wh.query(f"SELECT billed_cost, effective_cost FROM {allocated} WHERE line_id = 'L000001'") == [
         (Decimal("36.000000000"), Decimal("36.000000000"))
     ]
-    sample_wh.execute(f"DELETE FROM {stg} WHERE line_id = 'L000001'")
-    rebuild_from(sample_wh, "mart_cost_monthly", "mart_reconciliation")
+    sample_wh.execute(f"DELETE FROM {allocated} WHERE line_id = 'L000001'")
+    rebuild_from(sample_wh, "mart_department_monthly", "mart_reconciliation")
 
     check = reconciliation(sample_wh)
     assert (check.passed, check.severity) == (False, "error")
-    # staged and mart_cost_monthly, each for BilledCost and EffectiveCost: 4 totals 36.00 and one line short
+    # allocated (FOCUS and ALL) and department (ALL), each for both metrics: 6 totals 36.00 short
     assert check.observed == (
-        "4 of 32 totals differ from raw; largest: staged FOCUS 2026-08 USD BilledCost difference -36.00, lines -1"
+        "6 of 80 totals differ from raw; largest: allocated ALL 2026-08 USD BilledCost difference -36.00, lines -1"
+    )
+
+
+def test_line_dropped_from_staging_fails_in_every_later_layer(sample_wh: DuckDBWarehouse) -> None:
+    sample_wh.execute(f"DELETE FROM {sample_wh.table('stg_billing')} WHERE line_id = 'L000001'")
+    rebuild_from(
+        sample_wh, "mart_cost_monthly", "mart_cost_allocated", "mart_department_monthly", "mart_reconciliation"
+    )
+    check = reconciliation(sample_wh)
+    # per source: staged, mart_cost_monthly, allocated x 2 metrics = 6; ALL: those 3 + department x 2 = 8
+    assert check.observed == (
+        "14 of 80 totals differ from raw; largest: staged ALL 2026-08 USD BilledCost difference -36.00, lines -1"
     )
 
 
@@ -158,8 +174,9 @@ def test_one_cent_fails_and_less_than_a_cent_passes(sample_wh: DuckDBWarehouse) 
     rebuild_from(sample_wh, "mart_reconciliation")
     check = reconciliation(sample_wh)
     assert not check.passed
+    # the GCP_NATIVE row and the ALL row of mart_cost_monthly
     assert check.observed == (
-        "1 of 32 totals differ from raw; largest: mart_cost_monthly GCP_NATIVE 2026-11 USD EffectiveCost "
+        "2 of 80 totals differ from raw; largest: mart_cost_monthly ALL 2026-11 USD EffectiveCost "
         "difference -0.01, lines 0"
     )
 
@@ -173,7 +190,7 @@ def test_month_missing_from_a_layer_fails(sample_wh: DuckDBWarehouse) -> None:
     rebuild_from(sample_wh, "mart_reconciliation")
     check = reconciliation(sample_wh)
     assert not check.passed
-    assert check.observed.startswith("2 of 32 totals differ from raw; largest: mart_cost_monthly GCP_NATIVE 2026-08")
+    assert check.observed.startswith("4 of 80 totals differ from raw; largest: mart_cost_monthly ALL 2026-08")
 
 
 def test_money_str_renders_two_decimals() -> None:

@@ -9,9 +9,12 @@
 -- metrics, docs/data_dictionary.md), so this proves nothing is lost or
 -- doubled between layers; the mapping itself is tested in tests/unit.
 --
--- Layers so far: raw (1), staged (2), mart_cost_monthly (3). Allocation and
--- department totals (REQ-007) and the report total (REQ-009) join here as
--- further layers.
+-- Layers: raw (1), staged (2), mart_cost_monthly (3), allocated (4,
+-- mart_cost_allocated), department (5, mart_department_monthly after the shared
+-- pool is spread). Layers 1-4 have a row per source system and an 'ALL' row;
+-- department totals mix sources once the pool is spread, so that layer has
+-- only 'ALL' rows and no line count (NULL). The report total (REQ-009) joins
+-- here as a further layer.
 CREATE OR REPLACE TABLE {{ ds }}.mart_reconciliation AS
 WITH layer_totals AS (
   SELECT
@@ -71,6 +74,46 @@ WITH layer_totals AS (
     CAST(SUM(effective_cost) AS {{ MONEY }}) AS effective_cost
   FROM {{ ds }}.mart_cost_monthly
   GROUP BY source_system, billing_month, billing_currency
+
+  UNION ALL
+
+  SELECT
+    'allocated' AS layer,
+    4 AS layer_rank,
+    source_system,
+    billing_month,
+    billing_currency,
+    COUNT(*) AS line_count,
+    CAST(SUM(billed_cost) AS {{ MONEY }}) AS billed_cost,
+    CAST(SUM(effective_cost) AS {{ MONEY }}) AS effective_cost
+  FROM {{ ds }}.mart_cost_allocated
+  GROUP BY source_system, billing_month, billing_currency
+),
+
+by_source AS (
+  SELECT
+    layer,
+    layer_rank,
+    source_system,
+    billing_month,
+    billing_currency,
+    'BilledCost' AS cost_metric,
+    line_count,
+    billed_cost AS amount
+  FROM layer_totals
+
+  UNION ALL
+
+  SELECT
+    layer,
+    layer_rank,
+    source_system,
+    billing_month,
+    billing_currency,
+    'EffectiveCost' AS cost_metric,
+    line_count,
+    effective_cost AS amount
+  FROM layer_totals
 )
 
 SELECT
@@ -79,20 +122,35 @@ SELECT
   source_system,
   billing_month,
   billing_currency,
-  'BilledCost' AS cost_metric,
+  cost_metric,
   line_count,
-  billed_cost AS amount
-FROM layer_totals
+  amount
+FROM by_source
 
 UNION ALL
 
 SELECT
   layer,
   layer_rank,
-  source_system,
+  'ALL' AS source_system,
   billing_month,
   billing_currency,
-  'EffectiveCost' AS cost_metric,
-  line_count,
-  effective_cost AS amount
-FROM layer_totals
+  cost_metric,
+  SUM(line_count) AS line_count,
+  CAST(SUM(amount) AS {{ MONEY }}) AS amount
+FROM by_source
+GROUP BY layer, layer_rank, billing_month, billing_currency, cost_metric
+
+UNION ALL
+
+SELECT
+  'department' AS layer,
+  5 AS layer_rank,
+  'ALL' AS source_system,
+  billing_month,
+  billing_currency,
+  cost_metric,
+  CAST(NULL AS {{ INT }}) AS line_count,
+  CAST(SUM(total_cost) AS {{ MONEY }}) AS amount
+FROM {{ ds }}.mart_department_monthly
+GROUP BY billing_month, billing_currency, cost_metric

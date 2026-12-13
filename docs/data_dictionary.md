@@ -103,7 +103,9 @@ Built in registry order by `variancelens.transform.models.build_models`
 | Table | Grain | Columns |
 |---|---|---|
 | `mart_cost_monthly` | billing_month x billing_currency x source_system x provider_name x sub_account_id x sub_account_name x service_category x service_name x charge_category x charge_class | the grain columns, `line_count`, and `billed_cost`, `effective_cost`, `list_cost`, `contracted_cost` each summed on its own (exact decimal). Before allocation; corrections stay identifiable through `charge_class` |
-| `mart_reconciliation` | layer x source_system x billing_month x billing_currency x cost_metric | `layer` (`raw`, `staged`, `mart_cost_monthly`; allocation, department and report layers follow with REQ-007 and REQ-009), `layer_rank` (1, 2, 3, ... in pipeline order), the grain columns, `cost_metric` (`BilledCost` or `EffectiveCost`: one row each, never added together), `line_count`, `amount` (exact decimal). Raw GCP totals use the staging formula cost + credits for both metrics |
+| `mart_cost_allocated` | one row per `stg_billing` line | every `stg_billing` column, `tag_<key>` for each key under `tag_keys` in `config/allocation_rules.yaml` (first non-blank raw variant), `department` (first matching rule; `Unallocated` when none; `Shared` for the pool), `allocation_rule` (rule name or `(no rule matched)`), `rules_version` |
+| `mart_department_monthly` | billing_month x billing_currency x cost_metric x department | `cost_metric` (`BilledCost` or `EffectiveCost`, each spread on its own), `line_count` (direct lines), `direct_cost`, `shared_allocated` (pool x direct / direct of all departments, 9-decimal shares), `total_cost`, `share_of_month_total` (fraction of the month's total of that metric), `is_unallocated` (no shared cost), `is_unspread_pool` (the pool kept as its own row when no department has cost), `rules_version` |
+| `mart_reconciliation` | layer x source_system x billing_month x billing_currency x cost_metric | `layer` (`raw` 1, `staged` 2, `mart_cost_monthly` 3, `allocated` 4, `department` 5; the report total follows with REQ-009), `layer_rank`, `source_system` (`FOCUS`, `GCP_NATIVE`, or `ALL` for the sum of sources; `department` has `ALL` rows only), `cost_metric` (`BilledCost` or `EffectiveCost`: one row each, never added together), `line_count` (NULL for `department`), `amount` (exact decimal). Raw GCP totals use the staging formula cost + credits for both metrics |
 
 Checks (`sql/variancelens/checks/`): cost semantics on `stg_billing`
 (`charge_category_values` (warn), `effective_equals_billed_credit_tax`,
@@ -113,8 +115,9 @@ data quality (`raw_row_counts`, `staging_key_fields_not_null`,
 `charge_period_in_billing_period`, `single_billing_currency`,
 `duplicate_line_ids`) and `cost_reconciliation` over `mart_reconciliation`
 (every layer has raw's line count and a total less than 0.01 away, per
-metric). All but the first are errors. Causes and actions: `docs/runbook.md`
-section 2.
+metric), and `budget_coverage` over `mart_department_monthly` and
+`raw_budget`. `charge_category_values` and `budget_coverage` warn; the rest
+are errors. Causes and actions: `docs/runbook.md` section 2.
 
 ## Default source `focus-gcp`: real Google Cloud rows of the FOCUS 1.0 sample
 
