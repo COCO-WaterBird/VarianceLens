@@ -4,6 +4,8 @@ One line per change or fix. Newest first.
 
 ## 2026-12-13
 
+- REQ-002: `variancelens.stg_billing` stages FOCUS lines and a synthetic Google Cloud native export (`data/sample/gcp_billing_export.csv`) as one FOCUS 1.2-shaped table; GCP credits are netted into both BilledCost and EffectiveCost (the old mapping excluded them from billed cost); provider falls back to ServiceProviderName so FOCUS 1.4+ files stage; no amount-based de-duplication. Five checks: ChargeCategory values (warn) and four FOCUS cost-semantics rules (error) [REQ-002].
+- Tests: `tests/test_bigquery_sql.py::test_every_sql_file_is_covered` ignores `sql/variancelens/`, which `tests/unit/test_sql_bigquery.py` covers [REQ-002].
 - REQ-001: synthetic `data/sample/` (646 FOCUS 1.2 lines covering usage, negotiated rates, commitments, credit, tax, correction, adjustment, shared, untagged and equal-amount lines; budgets; known anomalies) from `scripts/make_sample.py`, and `variancelens.ingest.load_sample` loading it into the raw layer with exact decimals, whole-table replace and a manifest with SHA-256 [REQ-001].
 - Docs: `docs/development_plan.md` rewritten as a neutral project plan; employer, job-requisition, interview and CV references removed, technical content unchanged (CURRENT_STATE C-06) [NFR-004].
 - Docs: benchmarking and requirements documents (CURRENT_STATE, FOCUS / OpenCost / OpenOps analyses, gap analysis G-01..G-29, PRD, matrix, acceptance criteria, implementation plan) [NFR-004].

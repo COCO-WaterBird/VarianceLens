@@ -38,5 +38,6 @@ def test_bigquery_dialect_macros():
 
 
 def test_every_sql_file_is_covered():
-    on_disk = {str(p.relative_to(SQL_DIR)) for p in SQL_DIR.rglob("*.sql")}
+    # sql/variancelens/ belongs to the new package and is covered by tests/unit/test_sql_bigquery.py.
+    on_disk = {str(p.relative_to(SQL_DIR)) for p in SQL_DIR.rglob("*.sql") if p.relative_to(SQL_DIR).parts[0] != "variancelens"}
     assert on_disk == set(ALL_FILES)

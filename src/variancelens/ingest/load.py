@@ -61,8 +61,26 @@ class SourceFile:
     unique_key: tuple[str, ...] = ()
 
 
+GCP_REQUIRED = (
+    "billing_account_id",
+    "invoice_month",
+    "cost_type",
+    "service_description",
+    "usage_start_time",
+    "cost",
+    "credits_amount",
+    "currency",
+)
+
 SOURCES = (
     SourceFile("raw_focus_billing", "focus_billing.csv", FOCUS_TIMESTAMPS, FOCUS_DECIMALS, FOCUS_REQUIRED),
+    SourceFile(
+        "raw_gcp_billing_export",
+        "gcp_billing_export.csv",
+        timestamps=("usage_start_time", "usage_end_time"),
+        decimals=("cost", "cost_at_list", "credits_amount", "usage_amount"),
+        required=GCP_REQUIRED,
+    ),
     SourceFile(
         "raw_budget",
         "budget.csv",

@@ -106,6 +106,17 @@ blocks sending; `warn` (e.g. `budget_coverage`) does not.
 | `focus_value_conformance` (warn) | raw ChargeCategory / ServiceCategory outside FOCUS 1.0 values (the real GCP rows: `usage`, `GCP`) | ask the data provider to fix the export; category-based allocation rules do not apply to those lines |
 | `duplicates_removed` (warn) | staging dropped exact duplicate lines | expected only for a re-delivered file; otherwise the duplicate key in `stg_billing.sql` is too coarse (it was once: hourly lines and `Id`-only differences, see CHANGELOG) |
 
+Checks of the new `variancelens` package (`sql/variancelens/checks/`, run by
+`variancelens.transform.quality.run_checks` over `variancelens.stg_billing`):
+
+| Check | Usual cause | Action |
+|---|---|---|
+| `charge_category_values` (warn) | ChargeCategory outside the five FOCUS values after case normalisation, or a new GCP `cost_type` | ask the provider to fix the export, or extend the map in `sql/variancelens/staging/stg_billing.sql` with a test |
+| `effective_equals_billed_credit_tax` | Tax or Credit line with EffectiveCost <> BilledCost (FOCUS CAU-EffectiveCost-C-017-C) | inspect the lines; for GCP data check the credits mapping |
+| `commitment_purchase_effective_zero` | commitment Purchase with EffectiveCost <> 0 (FOCUS CAU-EffectiveCost-C-020-C): amortized cost would count the purchase twice | report to the data provider; do not send effective-cost figures until fixed |
+| `contracted_equals_list_without_negotiated_rate` | ContractedUnitPrice = ListUnitPrice but ContractedCost <> ListCost | inspect the prices of the lines; usually a provider export defect |
+| `commitment_cost_coverage` | per commitment and month, sum of EffectiveCost <> sum of BilledCost: purchase, used and unused lines do not add up | check that all three line kinds arrived for the month (late export) before escalating |
+
 4. Never bypass a blocking check to "just send it": a wrong number in front
    of the CFO costs more than a late report. Tell the report audience it is
    delayed and why.

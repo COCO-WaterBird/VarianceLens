@@ -1,0 +1,51 @@
+"""NFR-001 / REQ-003 groundwork: every variancelens SQL file renders and parses as BigQuery SQL.
+
+No credentials needed: sqlglot parses the rendered text. Catches syntax that
+only DuckDB accepts and any DML the BigQuery sandbox would reject.
+"""
+
+from __future__ import annotations
+
+import csv
+
+import pytest
+import sqlglot
+from sqlglot import exp
+
+from variancelens.config import SAMPLE_DIR, SQL_DIR
+from variancelens.transform.quality import check_files
+from variancelens.transform.staging import STAGING_SQL
+from variancelens.warehouse import BigQueryDialect, optional_column, render_sql
+
+
+def header(file_name: str) -> list[str]:
+    with (SAMPLE_DIR / file_name).open(newline="", encoding="utf-8") as fh:
+        return next(csv.reader(fh))
+
+
+def render_bigquery(template: str, focus_columns: list[str]) -> str:
+    return render_sql(
+        template,
+        BigQueryDialect(),
+        "variancelens",
+        col=optional_column(focus_columns),
+        gcp_col=optional_column(header("gcp_billing_export.csv")),
+    )
+
+
+ALL_FILES = [STAGING_SQL, *check_files()]
+
+
+def test_every_variancelens_sql_file_is_tested() -> None:
+    on_disk = sorted(str(p.relative_to(SQL_DIR)) for p in (SQL_DIR / "variancelens").rglob("*.sql"))
+    assert on_disk == sorted(ALL_FILES)
+
+
+@pytest.mark.parametrize("template", ALL_FILES)
+@pytest.mark.parametrize("without", [None, "ProviderName"])
+def test_renders_and_parses_as_bigquery_without_dml(template: str, without: str | None) -> None:
+    focus_columns = [c for c in header("focus_billing.csv") if c != without]
+    sql = render_bigquery(template, focus_columns)
+    tree = sqlglot.parse_one(sql, read="bigquery")
+    assert not list(tree.find_all(exp.Insert, exp.Update, exp.Delete, exp.Merge))
+    assert "DECIMAL(38, 9)" not in sql and "TIMESTAMPTZ" not in sql  # DuckDB type names must not leak

@@ -15,6 +15,7 @@ provider is labelled Google Cloud because the MVP is GCP first. About 330 KB.
 
 | File | Grain | Content |
 |---|---|---|
+| `gcp_billing_export.csv` | one export line | 17 lines of a second billing account (`BA-SAMPLE-0002`) in the shape of the Google Cloud standard usage cost export, flattened: `service_description`, `labels` as a JSON object, `credits_amount` = SUM(credits.amount) (negative); `invoice_month` `YYYYMM`; usage with credits, tax, one adjustment |
 | `focus_billing.csv` | one billing line | 646 lines, billing periods 2026-08 to 2026-11, FOCUS 1.2 cost-and-usage columns (ProviderName still present, as in 1.2) plus `x_LineId` (line identifier; FOCUS defines none) and `x_RecordType` (which record type the line illustrates) |
 | `budget.csv` | department x month | `department`, `month` (`YYYY-MM`), `budget_usd`; 5 departments x 4 months; 105% of each department's baseline cost, rounded up to 10 |
 | `known_anomalies.json` | | injected anomalies (Marketing budget overrun 2026-11, SRE daily spike 2026-11-18) and one non-anomaly (the 2026-10 correction) |
@@ -54,8 +55,51 @@ value with more than 9 decimal places is rejected, never rounded.
 | Table | Content |
 |---|---|
 | `raw_focus_billing` | `focus_billing.csv`, all columns |
+| `raw_gcp_billing_export` | `gcp_billing_export.csv`, all columns; `cost`, `cost_at_list`, `credits_amount`, `usage_amount` decimal |
 | `raw_budget` | `budget.csv`; a duplicate department x month is rejected |
 | `raw_load_manifest` | one row per raw table: `data_source` (`sample`), `table_name`, `source_file`, `row_count`, `file_sha256`, `loaded_at` (UTC) |
+
+### Staging: `variancelens.stg_billing` (one row per source line)
+
+Built by `variancelens.transform.staging.build_staging` from
+`sql/variancelens/staging/stg_billing.sql` (REQ-002). Column meanings are
+FOCUS 1.2; names are snake_case. Nothing is de-duplicated: every raw line is
+one staged line. Money and quantities are exact decimals; timestamps are UTC.
+
+| Column | From FOCUS | From GCP native export |
+|---|---|---|
+| `source_system` | `FOCUS` | `GCP_NATIVE` |
+| `line_id` | `x_LineId` | NULL (the export has no line id) |
+| `billing_account_id`, `billing_account_name` | BillingAccountId, BillingAccountName | billing_account_id, NULL |
+| `sub_account_id`, `sub_account_name` | SubAccountId, SubAccountName | project_id, project_name |
+| `provider_name` | ServiceProviderName, else ProviderName (removed in FOCUS 1.4) | `Google Cloud` |
+| `publisher_name`, `invoice_issuer_name` | PublisherName, InvoiceIssuerName | `Google Cloud` |
+| `service_name`, `service_category`, `service_subcategory` | ServiceName, ServiceCategory, ServiceSubcategory | service_description, category by service name (else `Other`), NULL |
+| `sku_id`, `resource_id`, `resource_name`, `region_id` | SkuId, ResourceId, ResourceName, RegionId | sku_id, NULL, NULL, location_region |
+| `charge_category` | ChargeCategory, case-insensitive to Usage / Purchase / Tax / Credit / Adjustment; other values kept | cost_type: regular -> Usage, tax -> Tax, adjustment and rounding_error -> Adjustment; other values kept |
+| `charge_class` | ChargeClass (`Correction`, case-insensitive) | NULL |
+| `charge_frequency`, `charge_description` | ChargeFrequency, ChargeDescription | NULL, sku_description |
+| `commitment_discount_id`, `commitment_discount_status` | CommitmentDiscountId, CommitmentDiscountStatus | NULL |
+| `charge_period_start`, `charge_period_end` | ChargePeriodStart, ChargePeriodEnd | usage_start_time, usage_end_time |
+| `billing_period_start`, `billing_period_end`, `billing_month` | BillingPeriodStart, BillingPeriodEnd, `YYYY-MM` of the start (UTC) | first day of invoice_month, one month later, `YYYY-MM` |
+| `billing_currency` | BillingCurrency | currency |
+| `billed_cost` | BilledCost | cost + credits_amount |
+| `effective_cost` | EffectiveCost | cost + credits_amount |
+| `list_cost`, `contracted_cost` | ListCost, ContractedCost | cost_at_list, cost |
+| `list_unit_price`, `contracted_unit_price`, `pricing_quantity`, `pricing_unit` | ListUnitPrice, ContractedUnitPrice, PricingQuantity, PricingUnit | NULL |
+| `consumed_quantity`, `consumed_unit` | ConsumedQuantity, ConsumedUnit | usage_amount, usage_unit |
+| `tags` | Tags (JSON text) | labels (JSON text) |
+
+A FOCUS column the file lacks is staged as a typed NULL. The GCP mapping of
+credits (netted into both billed and effective cost) and of contracted cost
+(= cost before credits) follows the FOCUS definitions but is **not verified
+against a live export or the FOCUS converters**.
+
+Cost-semantics checks on `stg_billing` (`sql/variancelens/checks/`):
+`charge_category_values` (warn), `effective_equals_billed_credit_tax`,
+`commitment_purchase_effective_zero`,
+`contracted_equals_list_without_negotiated_rate`, `commitment_cost_coverage`
+(all error). Causes and actions: `docs/runbook.md` section 2.
 
 ## Default source `focus-gcp`: real Google Cloud rows of the FOCUS 1.0 sample
 

@@ -21,6 +21,7 @@ from variancelens.warehouse import DuckDBWarehouse
 
 FOCUS_CSV = SAMPLE_DIR / "focus_billing.csv"
 BUDGET_CSV = SAMPLE_DIR / "budget.csv"
+GCP_CSV = SAMPLE_DIR / "gcp_billing_export.csv"
 LOADED_AT = datetime(2026, 12, 1, 6, 30, tzinfo=UTC)
 
 
@@ -90,7 +91,7 @@ def test_equal_lines_are_all_loaded_ac_req_001_1(wh: DuckDBWarehouse) -> None:
 
 
 @pytest.mark.parametrize("problem", ["missing", "zero_bytes", "header_only"])
-@pytest.mark.parametrize("file_name", ["focus_billing.csv", "budget.csv"])
+@pytest.mark.parametrize("file_name", ["focus_billing.csv", "gcp_billing_export.csv", "budget.csv"])
 def test_missing_or_empty_file_names_file_and_command_loads_nothing_ac_req_001_2(
     wh: DuckDBWarehouse, sample_copy: Path, file_name: str, problem: str
 ) -> None:
@@ -146,7 +147,7 @@ def test_duplicate_budget_rows_are_rejected_ac_req_001_2(wh: DuckDBWarehouse, sa
 
 def test_second_load_replaces_tables_ac_req_001_3(wh: DuckDBWarehouse) -> None:
     """AC-REQ-001-3: loading twice gives identical raw tables (replace, not append)."""
-    tables = ["raw_focus_billing", "raw_budget", MANIFEST_TABLE]
+    tables = ["raw_focus_billing", "raw_gcp_billing_export", "raw_budget", MANIFEST_TABLE]
 
     def snapshot() -> dict[str, list[tuple]]:
         return {t: wh.query(f"SELECT * FROM variancelens.{t} ORDER BY ALL") for t in tables}
@@ -158,7 +159,8 @@ def test_second_load_replaces_tables_ac_req_001_3(wh: DuckDBWarehouse) -> None:
 
     assert first == second
     assert len(second["raw_focus_billing"]) == 646
-    assert len(second[MANIFEST_TABLE]) == 2
+    assert len(second["raw_gcp_billing_export"]) == 17
+    assert len(second[MANIFEST_TABLE]) == 3
 
 
 def test_manifest_records_source_file_rows_hash_and_time_ac_req_001_4(wh: DuckDBWarehouse) -> None:
@@ -186,6 +188,18 @@ def test_manifest_records_source_file_rows_hash_and_time_ac_req_001_4(wh: DuckDB
             hashlib.sha256(FOCUS_CSV.read_bytes()).hexdigest(),
             LOADED_AT,
         ),
+        (
+            "sample",
+            "raw_gcp_billing_export",
+            "data/sample/gcp_billing_export.csv",
+            17,
+            hashlib.sha256(GCP_CSV.read_bytes()).hexdigest(),
+            LOADED_AT,
+        ),
     ]
     assert manifest == expected
-    assert sorted((t.table, t.row_count) for t in loaded) == [("raw_budget", 20), ("raw_focus_billing", 646)]
+    assert sorted((t.table, t.row_count) for t in loaded) == [
+        ("raw_budget", 20),
+        ("raw_focus_billing", 646),
+        ("raw_gcp_billing_export", 17),
+    ]
