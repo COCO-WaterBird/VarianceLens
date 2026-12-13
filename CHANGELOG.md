@@ -2,6 +2,12 @@
 
 One line per change or fix. Newest first.
 
+## 2026-12-13
+
+- REQ-001: synthetic `data/sample/` (646 FOCUS 1.2 lines covering usage, negotiated rates, commitments, credit, tax, correction, adjustment, shared, untagged and equal-amount lines; budgets; known anomalies) from `scripts/make_sample.py`, and `variancelens.ingest.load_sample` loading it into the raw layer with exact decimals, whole-table replace and a manifest with SHA-256 [REQ-001].
+- Docs: `docs/development_plan.md` rewritten as a neutral project plan; employer, job-requisition, interview and CV references removed, technical content unchanged (CURRENT_STATE C-06) [NFR-004].
+- Docs: benchmarking and requirements documents (CURRENT_STATE, FOCUS / OpenCost / OpenOps analyses, gap analysis G-01..G-29, PRD, matrix, acceptance criteria, implementation plan) [NFR-004].
+
 ## 2026-12-12
 
 - Data: default input is now the 115 Google Cloud rows of the official FOCUS 1.0 full sample (`focus_data_table.csv.gz`, SHA-256 checked, streamed, values unchanged); the 12-month synthetic set is the explicit `--data-source synthetic-demo` mode. Reports print the data source and covered dates; demo reports carry `[synthetic demo data]` in the subject.

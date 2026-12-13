@@ -4,6 +4,59 @@ The pipeline loads one of two data sources (`--data-source` or
 `FINOPS_DATA_SOURCE`). Every report names the source on its first lines, and
 `finops_raw.load_manifest` records what was loaded.
 
+## VarianceLens sample `data/sample/` (synthetic, committed)
+
+Input of the `variancelens` package (REQ-001). Written by
+`uv run python scripts/make_sample.py` with a fixed seed and exact decimals,
+so a fresh run is byte-identical to the committed files
+(`tests/unit/test_make_sample.py` fails when they are stale). **Everything is
+synthetic**: account, project, resource and tag names are invented; the
+provider is labelled Google Cloud because the MVP is GCP first. About 330 KB.
+
+| File | Grain | Content |
+|---|---|---|
+| `focus_billing.csv` | one billing line | 646 lines, billing periods 2026-08 to 2026-11, FOCUS 1.2 cost-and-usage columns (ProviderName still present, as in 1.2) plus `x_LineId` (line identifier; FOCUS defines none) and `x_RecordType` (which record type the line illustrates) |
+| `budget.csv` | department x month | `department`, `month` (`YYYY-MM`), `budget_usd`; 5 departments x 4 months; 105% of each department's baseline cost, rounded up to 10 |
+| `known_anomalies.json` | | injected anomalies (Marketing budget overrun 2026-11, SRE daily spike 2026-11-18) and one non-anomaly (the 2026-10 correction) |
+
+Record types (`x_RecordType`), following `docs/benchmarking/FOCUS_ANALYSIS.md`
+section 6:
+
+| x_RecordType | What it shows |
+|---|---|
+| `usage_on_demand` | daily usage, EC = BC = CC = LC = ListUnitPrice x PricingQuantity (AI, Engineering, Marketing, SRE) |
+| `usage_negotiated` | daily Cloud Storage at a negotiated rate: EC = BC = CC < LC (Data) |
+| `usage_anomaly_surge`, `usage_anomaly_spike` | the injected anomalies (same columns as on-demand usage) |
+| `commitment_purchase` | monthly commitment fee: BC = 300.00, EC = 0 |
+| `usage_commitment_used` | usage covered by the commitment: BC = 0, EC = applied share |
+| `commitment_unused` | unused part of the commitment: BC = 0, EC > 0, quantities and unit prices empty, LC = CC = 0 (not verified against a FOCUS 1.2 worked example) |
+| `usage_partly_covered` | hours of the same VM above the commitment, a separate undiscounted line |
+| `usage_shared` | Networking line with no tags (shared pool) |
+| `usage_untagged` | usage in an unowned project with no tags (Unallocated) |
+| `credit` | negative, EC = LC = CC = BC |
+| `tax` | 5% of the month's billed usage and purchases, no quantity, no sub-account |
+| `correction` | ChargeClass Correction, billed in 2026-10 for a 2026-09 charge, negative |
+| `adjustment` | negative service-level adjustment in 2026-11 |
+| `usage_equal_amount` | two lines equal in every column except `x_LineId`; both are real and must be kept |
+
+Per month the commitment lines satisfy sum EffectiveCost = sum BilledCost,
+so the file's EffectiveCost and BilledCost totals are equal while 12 lines
+differ.
+
+### Raw tables (dataset `variancelens`)
+
+Loaded by `variancelens.ingest.load.load_sample`: every file is read and
+checked first, then each table is replaced whole (no append). Text is kept
+as written (empty field = NULL); timestamps need a time zone and are stored
+in UTC; money and quantities are `DECIMAL(38, 9)` (BigQuery `NUMERIC`), and a
+value with more than 9 decimal places is rejected, never rounded.
+
+| Table | Content |
+|---|---|
+| `raw_focus_billing` | `focus_billing.csv`, all columns |
+| `raw_budget` | `budget.csv`; a duplicate department x month is rejected |
+| `raw_load_manifest` | one row per raw table: `data_source` (`sample`), `table_name`, `source_file`, `row_count`, `file_sha256`, `loaded_at` (UTC) |
+
 ## Default source `focus-gcp`: real Google Cloud rows of the FOCUS 1.0 sample
 
 | Item | Value |
