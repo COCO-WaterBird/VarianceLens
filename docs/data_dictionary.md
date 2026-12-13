@@ -129,6 +129,22 @@ metric), and `budget_coverage` over `mart_department_monthly` and
 `raw_budget`. `charge_category_values` and `budget_coverage` warn; the rest
 are errors. Causes and actions: `docs/runbook.md` section 2.
 
+### Report outputs and LLM usage log (generated, git-ignored)
+
+| File | One per | Fields |
+|---|---|---|
+| `outputs/variancelens/report_<month>.md` | report | totals, findings with SQL drivers, departments, corrections, unavailable analyses; with a verified commentary also the summary, explanations, actions and the hypotheses under their own heading |
+| `outputs/variancelens/report_<month>.json` | report | `run_id`, `status` (`verified` or `fallback`), `model`, `prompt` (name, version), `verification` (numbers checked and matched, problems), `facts` (what the model saw: findings numbered `F1`..., `data_source`), `commentary` (`null` unless verified) |
+| `runs/variancelens/run_<id>.json` | run | `status`, `attempts`, file paths, `tokens_used`, `cost_usd`, `alerts`, `verification` |
+| `runs/variancelens/llm_usage.jsonl` | LLM call (appended) | `run_id`, `call_id`, `called_at` (UTC), `report_month`, `attempt`, `model`, `prompt_name`, `prompt_version`, `input_sha256`, `input_chars`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `cost_usd` (decimal string, from LiteLLM's price map; 0 for offline models), `latency_ms`, `status` (`ok`, `error`, `refused_budget`), `error`, `output_text` (first 20,000 characters) |
+
+Commentary shape (prompt `prompts/variancelens_commentary.md`): `headline`,
+`overview`, `items[]` (`finding_id`, `department`, `kind`, `title`,
+`explanation`, `observed_drivers[]` of `provider` and `service` from that
+finding's SQL drivers, `hypotheses[]` of `statement` and `status` =
+`unverified: needs confirmation by the budget owner`, `recommended_action`,
+`numbers`), `data_caveats[]`. Evaluation cases: `evals/README.md`.
+
 ## Default source `focus-gcp`: real Google Cloud rows of the FOCUS 1.0 sample
 
 | Item | Value |

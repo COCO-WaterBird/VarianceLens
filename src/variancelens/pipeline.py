@@ -13,8 +13,17 @@ currency and metric, check results) so two runs can be compared with diff.
 the variance facts of the month (REQ-009) as JSON; nothing is printed when a
 blocking check fails or the reported total does not reconcile.
 
-Exit codes: 0 ok (warnings allowed), 1 error, 2 a blocking ('error') check
-failed or the reported total does not reconcile.
+``python -m variancelens report --month YYYY-MM [--metric] [--model]`` (REQ-012)
+does the same checks, asks the model for commentary on those facts, verifies
+every number and driver, retries once, and writes
+``outputs/variancelens/report_<month>.{md,json}``: with the verified
+commentary, or data only plus an alert. ``make demo`` = rebuild + report.
+
+``python -m variancelens evals [--model]`` runs every case in ``evals/cases/``
+and prints the scores; exit 1 if any case fails.
+
+Exit codes: 0 ok (warnings allowed; a data-only report is ok), 1 error, 2 a
+blocking ('error') check failed or the reported total does not reconcile.
 """
 
 from __future__ import annotations
@@ -27,8 +36,10 @@ from dataclasses import asdict, dataclass
 from decimal import Decimal
 from pathlib import Path
 
-from .config import COST_METRICS, SAMPLE_DIR, Settings
+from .config import COST_METRICS, OUTPUTS_DIR, RUNS_DIR, SAMPLE_DIR, Settings
+from .explain.evals import run_evals
 from .ingest.load import load_sample
+from .report.monthly import build_report
 from .transform.models import build_models
 from .transform.quality import CheckResult, blocking_failures, run_checks
 from .variance.analysis import ReconciliationError, find_variances, period_over_period, to_json
@@ -98,18 +109,37 @@ def main(argv: list[str] | None = None) -> int:
     variance_cmd.add_argument(
         "--period-months", type=int, help="also compare the N months ending at --month with the N months before"
     )
+    report_cmd = sub.add_parser("report", help="write the month's report with verified AI commentary (after rebuild)")
+    report_cmd.add_argument("--month", required=True, help="billing month, YYYY-MM")
+    report_cmd.add_argument("--metric", choices=COST_METRICS, help="default: VARIANCELENS_COST_METRIC")
+    report_cmd.add_argument("--model", help="LiteLLM model name or offline / offline-flaky / offline-faulty")
+    report_cmd.add_argument("--out-dir", type=Path, default=OUTPUTS_DIR)
+    report_cmd.add_argument("--runs-dir", type=Path, default=RUNS_DIR, help="run file and LLM usage log")
+    evals_cmd = sub.add_parser("evals", help="score the commentary model on every case in evals/cases/")
+    evals_cmd.add_argument("--model", help="default: LLM_MODEL")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args(argv)
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO, format="%(levelname)s %(name)s: %(message)s"
     )
 
+    for noisy in ("LiteLLM", "litellm", "httpx", "urllib3"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
     try:
         settings = Settings.from_env()
+    except ValueError as exc:
+        log.error("bad setting: %s", exc)
+        return EXIT_ERROR
+    if args.command == "evals":
+        return _evals(args.model or settings.llm_model, settings)
+    try:
         wh = connect(settings)
     except Exception as exc:
         log.error("cannot connect to the warehouse: %s", exc)
         return EXIT_ERROR
+    if args.command == "report":
+        return _report(wh, args.month, settings, args.metric, args.model, args.out_dir, args.runs_dir)
     if args.command == "variance":
         return _variance(wh, args.month, args.metric or settings.cost_metric, args.period_months)
     try:
@@ -149,6 +179,54 @@ def _variance(wh: Warehouse, month: str, metric: str, period_months: int | None)
     finally:
         wh.close()
     print(to_json(facts))
+    return EXIT_OK
+
+
+def _blocked(wh: Warehouse) -> bool:
+    blocking = blocking_failures(run_checks(wh))
+    if blocking:
+        log.error(
+            "blocking checks failed: %s; no report is produced (docs/runbook.md section 2)",
+            ", ".join(r.check_name for r in blocking),
+        )
+    return bool(blocking)
+
+
+def _report(
+    wh: Warehouse,
+    month: str,
+    settings: Settings,
+    metric: str | None,
+    model: str | None,
+    out_dir: Path,
+    runs_dir: Path,
+) -> int:
+    try:
+        if _blocked(wh):
+            return EXIT_DQ
+        run = build_report(wh, month, settings, cost_metric=metric, model=model, out_dir=out_dir, runs_dir=runs_dir)
+    except ReconciliationError as exc:
+        log.error("%s; no report is produced", exc)
+        return EXIT_DQ
+    except Exception as exc:
+        log.error("report for %s failed: %s (run `make rebuild` first if tables are missing)", month, exc)
+        return EXIT_ERROR
+    finally:
+        wh.close()
+    print(json.dumps(run.as_dict(), indent=2))
+    return EXIT_OK
+
+
+def _evals(model: str, settings: Settings) -> int:
+    try:
+        summary = run_evals(model, settings)
+    except Exception as exc:
+        log.error("evals failed: %s", exc)
+        return EXIT_ERROR
+    print(json.dumps(summary, indent=2))
+    if summary["passed"] != summary["cases"]:
+        log.error("%d of %d eval cases failed", summary["cases"] - summary["passed"], summary["cases"])
+        return EXIT_ERROR
     return EXIT_OK
 
 

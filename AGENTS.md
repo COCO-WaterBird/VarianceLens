@@ -136,6 +136,9 @@ python scripts/synthesize_history.py                       # demo data (determin
 uv run python scripts/make_sample.py                       # variancelens: rewrite the committed data/sample/ (synthetic, byte-identical)
 make rebuild                                               # variancelens: rebuild every table from data/sample/ (VARIANCELENS_BACKEND=duckdb|bigquery)
 uv run python -m variancelens variance --month 2026-11     # variancelens: variance facts JSON (--metric BilledCost|EffectiveCost, --period-months N); exit 2 if a check or the report total fails
+uv run python -m variancelens report --month 2026-11 --model offline-faulty   # variancelens: report with verified AI commentary, or data only + alert (offline | offline-flaky | offline-faulty | LiteLLM name)
+make demo                                                  # variancelens: rebuild + report for 2026-11 (LLM_MODEL, offline by default)
+make evals                                                 # variancelens: score LLM_MODEL on every case in evals/cases/ (exit 1 if one fails)
 ```
 
 ### Run tests
@@ -216,7 +219,8 @@ BigQuery SQL with sqlglot.
 * `sql/raw/`, `sql/staging/`, `sql/marts/`, `sql/checks/` - all SQL, shared by both backends
 * `sql/variancelens/` - SQL of the `variancelens` package (templates use `{{ ds }}`, `{{ MONEY }}`, `{{ TIMESTAMP }}`, `col()`, `month_str()`, `money_str()`, `month_spine()` (one row per month, so a missing month is 0, not skipped), `{{ TOLERANCE }}` = `config.RECONCILIATION_TOLERANCE`; `analysis/` holds parameterised queries run by `variancelens.variance`, thresholds in `config/variance_thresholds.yaml`, cost metric from `VARIANCELENS_COST_METRIC`); every file must render and parse as BigQuery (`tests/unit/test_sql_bigquery.py`)
 * `src/finops_reporter/` - pipeline modules
-* `prompts/` - versioned LLM prompts (front matter with `version`)
+* `prompts/` - versioned LLM prompts (front matter with `version`); `variance_summary.md` for `finops_reporter`, `variancelens_commentary.md` for `variancelens`
+* `evals/cases/` - commentary evaluation cases (SQL facts from the sample, written by `scripts/make_eval_cases.py`); `evals/README.md`
 * `scripts/` - data download, synthesis, export, validator, failure simulation, GCP setup
 * `tests/` - pytest suite
 * `docs/` - architecture, runbook, data dictionary, Looker Studio build sheet, development plan (Chinese)
@@ -307,6 +311,12 @@ changes, update the offline writer and parsing in `summarize.py`, the checks in
 `verify.py`, rendering in `report.py`, and `tests/test_summarize.py` /
 `tests/test_verify.py`. Drill the fallback with `--model offline-faulty`.
 
+In the `variancelens` package: edit `prompts/variancelens_commentary.md` and bump
+`version`; a shape change also updates `explain/commentary.py` (offline
+writer), `explain/verify.py`, `explain/evals.py` (scores),
+`report/markdown.py`, and `tests/unit/test_commentary.py`. Then run
+`make evals` (every case must pass offline) and drill `--model offline-faulty`.
+
 ### Adding a setting
 
 Add a field to `Settings` in `config.py` and read it in `Settings.from_env()`.
@@ -393,8 +403,8 @@ These hold for every change. A change that breaks one MUST NOT be merged.
 
 ### Prompts
 
-* Any change to `prompts/variance_summary.md` bumps its `version` in the front matter (semver).
-* Prompt and output shape changes need matching updates in `summarize.py`, `verify.py` and `tests/test_summarize.py`.
+* Any change to `prompts/variance_summary.md` or `prompts/variancelens_commentary.md` bumps its `version` in the front matter (semver).
+* Prompt and output shape changes need matching updates in `summarize.py`, `verify.py` and `tests/test_summarize.py` (`variancelens`: `explain/commentary.py`, `explain/verify.py`, `tests/unit/test_commentary.py`, and `make evals` passing).
 
 ### Allocation
 

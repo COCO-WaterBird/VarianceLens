@@ -1,0 +1,119 @@
+{
+  "name": "sample-2026-08-first-month",
+  "description": "First month of the data: no month-over-month comparison and no drivers (reported unavailable).",
+  "synthetic": true,
+  "facts": {
+    "report_month": "2026-08",
+    "cost_metric": "EffectiveCost",
+    "currency": "USD",
+    "rules_version": "4",
+    "thresholds_version": "1",
+    "coverage": {
+      "first_charge_date": "2026-08-01",
+      "last_charge_date": "2026-08-31",
+      "line_count": 167,
+      "month_complete": true
+    },
+    "availability": {
+      "budget_variance": {
+        "available": true,
+        "reason": null
+      },
+      "month_over_month": {
+        "available": false,
+        "reason": "no billing data before 2026-08"
+      },
+      "variance_drivers": {
+        "available": false,
+        "reason": "no month before 2026-08 to compare services with"
+      },
+      "full_month": {
+        "available": true,
+        "reason": null
+      }
+    },
+    "totals": {
+      "total_cost": "4249.47",
+      "corrections": "0.00",
+      "current_period_cost": "4249.47",
+      "budgeted_departments_cost": "3996.92",
+      "budget": "4180.00",
+      "variance_amount": "-183.08",
+      "variance_pct": "-4.4",
+      "note": "department figures are rounded to cents one by one, so they can differ from the totals by a few cents"
+    },
+    "departments": [
+      {
+        "department": "AI",
+        "actual_cost": "1371.34",
+        "budget": "1440.00",
+        "variance_amount": "-68.66",
+        "variance_pct": "-4.8",
+        "prior_month_cost": null,
+        "mom_change_amount": null,
+        "mom_change_pct": null,
+        "correction_cost": "0.00"
+      },
+      {
+        "department": "Data",
+        "actual_cost": "790.86",
+        "budget": "830.00",
+        "variance_amount": "-39.14",
+        "variance_pct": "-4.7",
+        "prior_month_cost": null,
+        "mom_change_amount": null,
+        "mom_change_pct": null,
+        "correction_cost": "0.00"
+      },
+      {
+        "department": "Engineering",
+        "actual_cost": "1122.53",
+        "budget": "1160.00",
+        "variance_amount": "-37.47",
+        "variance_pct": "-3.2",
+        "prior_month_cost": null,
+        "mom_change_amount": null,
+        "mom_change_pct": null,
+        "correction_cost": "0.00"
+      },
+      {
+        "department": "Marketing",
+        "actual_cost": "385.56",
+        "budget": "410.00",
+        "variance_amount": "-24.44",
+        "variance_pct": "-6.0",
+        "prior_month_cost": null,
+        "mom_change_amount": null,
+        "mom_change_pct": null,
+        "correction_cost": "0.00"
+      },
+      {
+        "department": "SRE",
+        "actual_cost": "326.63",
+        "budget": "340.00",
+        "variance_amount": "-13.37",
+        "variance_pct": "-3.9",
+        "prior_month_cost": null,
+        "mom_change_amount": null,
+        "mom_change_pct": null,
+        "correction_cost": "0.00"
+      }
+    ],
+    "corrections": [],
+    "unallocated": {
+      "cost": "252.55",
+      "share_pct": "5.9"
+    },
+    "findings": [
+      {
+        "kind": "unallocated",
+        "department": "Unallocated",
+        "severity": "alert",
+        "unallocated_cost": "252.55",
+        "unallocated_pct": "5.9",
+        "threshold_pct": "5.0",
+        "drivers": []
+      }
+    ]
+  }
+}

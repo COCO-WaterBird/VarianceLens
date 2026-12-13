@@ -291,6 +291,45 @@ with its cost metric and currency. Thresholds: `config/variance_thresholds.yaml`
 | `availability.*.available: false` | no budget rows, no earlier month, or a partial month | not an error; the reason is in the facts |
 | `Unallocated` alert every month on the sample | tax lines match no allocation rule | expected on the sample (open decision); add a rule if tax should be allocated |
 
+## 10. `variancelens`: report with AI commentary (data-only fallback)
+
+`uv run python -m variancelens report --month 2026-11` (`make demo` rebuilds
+first) runs the checks, builds the facts, asks `LLM_MODEL` (or `--model`) for
+commentary, verifies it, retries once with the problems as feedback, and
+writes `outputs/variancelens/report_<month>.md` and `.json`. Each run writes
+`runs/variancelens/run_<id>.json` and appends one line per LLM call to
+`runs/variancelens/llm_usage.jsonl`. A data-only report still exits 0: the
+SQL figures are correct, only the words are missing.
+
+**Symptom** (log and run file):
+
+```text
+WARNING variancelens.explain.verify:   F1: numbers.unallocated_cost = 277.87 but FACTS has 257.29
+WARNING variancelens.explain.verify:   F1: observed driver Google Cloud Quantum Annealer is not among this finding's drivers in FACTS; put unverified causes in 'hypotheses'
+WARNING variancelens.explain.verify:   F1.explanation: '$4,750.00' does not match any number in FACTS
+ERROR variancelens.report.monthly: ALERT VarianceLens 2026-11: AI commentary failed verification after 2 attempt(s); the report has data only. See docs/runbook.md section 10.
+```
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `failed verification after 2 attempt(s)` | the model wrote a figure not in the facts, a driver not in SQL, an unlabelled hypothesis, or skipped a finding | read `verification.problems` in the run file; the data-only report is correct and may be sent as is. Repeated failures: try another model or tighten the prompt (bump its `version`), then `make evals` |
+| `LLM cap reached, no call made: token cap ...` or `cost cap ...` | the run would pass `LLM_MAX_TOKENS_PER_RUN` or `LLM_MAX_COST_USD_PER_RUN` | data-only report is sent; raise the cap only after checking `llm_usage.jsonl` (a cap reached on a normal month means the facts or prompt grew) |
+| `call failed: ...` twice | provider error, timeout or missing API key | check the provider's key variable (`GEMINI_API_KEY`, ...) and status; rerun the report |
+| exit 2, no report written | a blocking check failed or the total does not reconcile | sections 2 and 9; never send a report from those tables |
+
+Alerts are logged at ERROR level and stored in the run file. Delivery to Slack
+or email is REQ-013 and not built yet: until then, whoever runs the report
+reads the run file.
+
+Drills (no network, no key):
+
+```bash
+uv run python -m variancelens report --month 2026-11 --model offline-flaky   # attempt 1 fails, retry verified
+uv run python -m variancelens report --month 2026-11 --model offline-faulty  # both fail: data only + alert
+LLM_MAX_TOKENS_PER_RUN=500 uv run python -m variancelens report --month 2026-11   # cap: no call, data only + alert
+uv run python -m variancelens evals                                            # every case in evals/cases/ passes
+```
+
 ## Escalation
 
 Data questions -> FinOps data owner. Allocation disputes -> the budget owner
