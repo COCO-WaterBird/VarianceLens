@@ -217,7 +217,12 @@ def test_many_small_amounts_sum_exactly(tmp_path: Path) -> None:
 def table_fingerprint(wh: DuckDBWarehouse) -> dict[str, tuple]:
     def metrics(name: str) -> str:
         # long format: one row per cost metric
-        amount = {"mart_reconciliation": "amount", "mart_department_monthly": "total_cost"}.get(name)
+        amount = {
+            "mart_reconciliation": "amount",
+            "mart_department_monthly": "total_cost",
+            "mart_budget_variance": "total_cost",
+            "mart_variance_drivers": "cost",
+        }.get(name)
         if amount:
             return (
                 f"SUM(CASE WHEN cost_metric = 'BilledCost' THEN {amount} END), "

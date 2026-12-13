@@ -10,6 +10,9 @@
 -- once spread; when nobody can receive it (no department has cost) it stays as
 -- its own row. Month totals are preserved: SUM(total_cost) = SUM(direct cost)
 -- up to the 9-decimal rounding of each share, checked by cost_reconciliation.
+-- correction_cost is the part of direct_cost from ChargeClass 'Correction'
+-- lines (charges for an earlier period billed now); variance analysis keeps it
+-- out of the current month and reports it separately (REQ-009).
 CREATE OR REPLACE TABLE {{ ds }}.mart_department_monthly AS
 WITH direct AS (
   SELECT
@@ -18,7 +21,8 @@ WITH direct AS (
     'BilledCost' AS cost_metric,
     department,
     COUNT(*) AS line_count,
-    CAST(SUM(billed_cost) AS {{ MONEY }}) AS direct_cost
+    CAST(SUM(billed_cost) AS {{ MONEY }}) AS direct_cost,
+    CAST(SUM(CASE WHEN charge_class = 'Correction' THEN billed_cost ELSE 0 END) AS {{ MONEY }}) AS correction_cost
   FROM {{ ds }}.mart_cost_allocated
   GROUP BY billing_month, billing_currency, department
 
@@ -30,7 +34,8 @@ WITH direct AS (
     'EffectiveCost' AS cost_metric,
     department,
     COUNT(*) AS line_count,
-    CAST(SUM(effective_cost) AS {{ MONEY }}) AS direct_cost
+    CAST(SUM(effective_cost) AS {{ MONEY }}) AS direct_cost,
+    CAST(SUM(CASE WHEN charge_class = 'Correction' THEN effective_cost ELSE 0 END) AS {{ MONEY }}) AS correction_cost
   FROM {{ ds }}.mart_cost_allocated
   GROUP BY billing_month, billing_currency, department
 ),
@@ -57,6 +62,7 @@ spread AS (
     d.department,
     d.line_count,
     d.direct_cost,
+    d.correction_cost,
     CASE
       WHEN d.department IN ({{ lit(pool) }}, {{ lit(unallocated) }}) OR m.allocation_base = 0
         THEN CAST(0 AS {{ MONEY }})
@@ -78,6 +84,7 @@ SELECT
   department,
   line_count,
   direct_cost,
+  correction_cost,
   shared_allocated,
   CAST(direct_cost + shared_allocated AS {{ MONEY }}) AS total_cost,
   CASE

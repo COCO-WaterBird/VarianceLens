@@ -51,6 +51,13 @@ MODELS: tuple[Model, ...] = (
         ("mart_cost_allocated",),
         allocation_context,
     ),
+    Model(
+        "mart_budget_variance",
+        "variancelens/marts/mart_budget_variance.sql",
+        ("mart_department_monthly", "raw_budget"),
+        allocation_context,
+    ),
+    Model("mart_variance_drivers", "variancelens/marts/mart_variance_drivers.sql", ("mart_cost_allocated",)),
     # Last: it totals every layer above (REQ-006); later layers are added to it.
     Model(
         "mart_reconciliation",

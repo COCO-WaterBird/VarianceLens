@@ -55,7 +55,7 @@ model, nothing sent).
 | `src/finops_reporter/` | the working pipeline (13 modules, ~2,300 lines) |
 | `src/variancelens/` | scaffolding only: empty subpackages `ingest`, `transform`, `variance`, `explain`, `report`, `config.py` |
 | `sql/raw`, `sql/staging`, `sql/marts`, `sql/checks` | 1 log-table DDL, 3 staging models, 8 marts, 9 checks |
-| `config/` | `allocation_rules.yaml` (v4), `thresholds.yaml` (v3), `focus_validator_overrides.yaml` |
+| `config/` | `allocation_rules.yaml` (v4), `thresholds.yaml` (v3, `finops_reporter` only), `variance_thresholds.yaml` (v1, `variancelens`, added 2026-12-13 for REQ-009; the old file goes when `finops_reporter` is retired), `focus_validator_overrides.yaml` |
 | `prompts/variance_summary.md` | versioned prompt (1.3.0) |
 | `scripts/` | download and extract FOCUS sample, synthesize history, export FOCUS CSV, run focus-validator, simulate failures, set up Workload Identity Federation |
 | `tests/` | 10 test files (pytest), fixtures `tiny_wh`, `synthetic_wh`, `known_anomalies` in `conftest.py` |

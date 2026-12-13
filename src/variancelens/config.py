@@ -29,6 +29,11 @@ BACKENDS = ("duckdb", "bigquery")
 # Largest difference, in billing currency, at which two totals of one metric still reconcile.
 RECONCILIATION_TOLERANCE = "0.01"
 
+# FOCUS cost metrics a variance can be reported in; one at a time, never added together.
+COST_METRICS = ("EffectiveCost", "BilledCost")
+DEFAULT_COST_METRIC = "EffectiveCost"
+VARIANCE_THRESHOLDS_FILE = ROOT / "config" / "variance_thresholds.yaml"
+
 # The command that (re)creates data/sample/; named in every "file missing" error.
 SAMPLE_COMMAND = "uv run python scripts/make_sample.py"
 
@@ -40,10 +45,13 @@ class Settings:
     bq_dataset: str = DEFAULT_DATASET
     bq_location: str = "US"
     duckdb_path: Path = DEFAULT_DUCKDB_PATH
+    cost_metric: str = DEFAULT_COST_METRIC
 
     def __post_init__(self) -> None:
         if self.backend not in BACKENDS:
             raise ValueError(f"VARIANCELENS_BACKEND={self.backend!r} is not one of {', '.join(BACKENDS)}")
+        if self.cost_metric not in COST_METRICS:
+            raise ValueError(f"VARIANCELENS_COST_METRIC={self.cost_metric!r} is not one of {', '.join(COST_METRICS)}")
         if self.backend == "bigquery" and not self.gcp_project_id:
             raise ValueError(
                 "VARIANCELENS_BACKEND=bigquery needs GCP_PROJECT_ID (the BigQuery sandbox project id). "
@@ -71,4 +79,5 @@ class Settings:
             bq_dataset=get("BQ_DATASET") or DEFAULT_DATASET,
             bq_location=get("BQ_LOCATION") or "US",
             duckdb_path=duckdb_path if duckdb_path.is_absolute() else ROOT / duckdb_path,
+            cost_metric=get("VARIANCELENS_COST_METRIC") or DEFAULT_COST_METRIC,
         )
