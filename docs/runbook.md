@@ -116,6 +116,11 @@ Checks of the new `variancelens` package (`sql/variancelens/checks/`, run by
 | `commitment_purchase_effective_zero` | commitment Purchase with EffectiveCost <> 0 (FOCUS CAU-EffectiveCost-C-020-C): amortized cost would count the purchase twice | report to the data provider; do not send effective-cost figures until fixed |
 | `contracted_equals_list_without_negotiated_rate` | ContractedUnitPrice = ListUnitPrice but ContractedCost <> ListCost | inspect the prices of the lines; usually a provider export defect |
 | `commitment_cost_coverage` | per commitment and month, sum of EffectiveCost <> sum of BilledCost: purchase, used and unused lines do not add up | check that all three line kinds arrived for the month (late export) before escalating |
+| `raw_row_counts` | a raw table is empty, missing from `raw_load_manifest`, or holds a different row count than the load wrote (sandbox expiry, interrupted load) | run `make rebuild` (section 8) |
+| `staging_key_fields_not_null` | a field every figure depends on (provider, service, service category, charge category, charge and billing period start, billing month, currency, billed and effective cost) is NULL or blank: the provider changed the export | fix the source or the map in `sql/variancelens/staging/stg_billing.sql`, with a test |
+| `charge_period_in_billing_period` | a charge starts outside its billing period and is not `ChargeClass = Correction` (corrections for earlier periods are exempt): mis-dated or late lines | inspect the lines in `stg_billing`; confirm with the provider before sending |
+| `single_billing_currency` | more than one BillingCurrency; there is no FX conversion, and currencies are never added together | report each currency separately until FX conversion exists |
+| `duplicate_line_ids` | the same source line id (`x_LineId`) appears more than once: a file delivered or appended twice. Lines are never dropped and equal amounts are not duplicates; GCP native lines have no line id and are not checked (the count is shown) | replace the source file with a single copy and run `make rebuild` |
 
 4. Never bypass a blocking check to "just send it": a wrong number in front
    of the CFO costs more than a late report. Tell the report audience it is
