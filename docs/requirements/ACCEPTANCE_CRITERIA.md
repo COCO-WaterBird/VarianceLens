@@ -324,7 +324,8 @@ Scope:
 * **AC-REQ-013-5** The alerts of a `report` run (fallback, token or cost cap,
   blocked checks, error) go to the alert webhook (`ALERT_SLACK_WEBHOOK_URL`,
   else `SLACK_WEBHOOK_URL`).
-  * In GitHub Actions they are also printed as `::error::` annotations.
+  * In GitHub Actions they are also printed as `::error::` annotations, on
+    stderr, so the command's JSON on stdout stays parseable.
   * A failed alert delivery is logged without secrets and never changes the
     run's exit code.
   * With nothing configured, the alert is only logged.
