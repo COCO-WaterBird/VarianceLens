@@ -25,6 +25,7 @@ from typing import Any
 
 from ..config import COST_METRICS, OUTPUTS_DIR
 from ..explain.commentary import METRIC_MEANING
+from ..schemas import stamp
 from ..variance.analysis import money, month_currency, pct, reconcile_report_total
 from ..warehouse import Warehouse
 from .markdown import _escape as esc
@@ -212,5 +213,5 @@ def write_showback(wh: Warehouse, month: str, out_dir: Path = OUTPUTS_DIR, synth
     markdown_path = out_dir / f"showback_{month}.md"
     json_path = out_dir / f"showback_{month}.json"
     markdown_path.write_text(render_showback(facts), encoding="utf-8")
-    json_path.write_text(json.dumps(facts, indent=2) + "\n", encoding="utf-8")
+    json_path.write_text(json.dumps(stamp("showback", facts), indent=2) + "\n", encoding="utf-8")
     return ShowbackFiles(markdown_path, json_path)

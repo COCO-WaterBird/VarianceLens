@@ -42,6 +42,8 @@ COMMENTARY_PROMPT_FILE = PROMPTS_DIR / "variancelens_commentary.md"
 EVALS_DIR = ROOT / "evals" / "cases"
 OUTPUTS_DIR = ROOT / "outputs" / "variancelens"
 RUNS_DIR = ROOT / "runs" / "variancelens"
+# JSON output contracts (REQ-020): one JSON Schema per document VarianceLens writes or prints.
+SCHEMAS_DIR = ROOT / "schemas" / "variancelens"
 # Deterministic local writers: no network, no key, no cost (CI, demos, failure drills).
 OFFLINE_MODELS = ("offline", "offline-flaky", "offline-faulty")
 

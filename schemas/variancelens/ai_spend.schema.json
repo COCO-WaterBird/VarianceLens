@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:variancelens:schema:ai_spend",
+  "title": "Cloud and AI/LLM spend (python -m variancelens ai-spend)",
+  "description": "What `ai-spend --month` prints. cloud_ai is billed cost of AI services in the named cost metric; own_llm_usage is VarianceLens's own LLM calls in estimated USD. The two are never added together. No account, resource, line, run or call IDs.",
+  "type": "object",
+  "required": ["schema", "schema_version", "report", "report_month", "cost_metric", "currency", "data_source", "cloud_ai", "own_llm_usage"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "ai_spend" },
+    "schema_version": { "const": "1.0" },
+    "report": { "const": "ai_spend" },
+    "report_month": { "$ref": "urn:variancelens:schema:common#/$defs/month" },
+    "cost_metric": { "$ref": "urn:variancelens:schema:common#/$defs/cost_metric" },
+    "currency": { "$ref": "urn:variancelens:schema:common#/$defs/currency" },
+    "data_source": { "$ref": "urn:variancelens:schema:common#/$defs/data_source" },
+    "cloud_ai": {
+      "anyOf": [{ "$ref": "urn:variancelens:schema:common#/$defs/unavailable" }, { "$ref": "#/$defs/cloud_ai" }]
+    },
+    "own_llm_usage": {
+      "anyOf": [{ "$ref": "urn:variancelens:schema:common#/$defs/unavailable" }, { "$ref": "#/$defs/own_llm_usage" }]
+    }
+  },
+  "$defs": {
+    "cloud_ai": {
+      "type": "object",
+      "required": [
+        "available",
+        "reason",
+        "lines",
+        "total_cost",
+        "share_of_month_pct",
+        "prior_month",
+        "prior_month_cost",
+        "change_amount",
+        "month_over_month",
+        "services",
+        "departments"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "available": { "const": true },
+        "reason": { "type": "null" },
+        "lines": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+        "total_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money" },
+        "share_of_month_pct": { "$ref": "urn:variancelens:schema:common#/$defs/pct_or_null" },
+        "prior_month": { "$ref": "urn:variancelens:schema:common#/$defs/month" },
+        "prior_month_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money_or_null" },
+        "change_amount": { "$ref": "urn:variancelens:schema:common#/$defs/money_or_null" },
+        "month_over_month": { "$ref": "urn:variancelens:schema:common#/$defs/availability" },
+        "services": { "type": "array", "items": { "$ref": "#/$defs/service" } },
+        "departments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["department", "lines", "cost"],
+            "additionalProperties": false,
+            "properties": {
+              "department": { "type": "string" },
+              "lines": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+              "cost": { "$ref": "urn:variancelens:schema:common#/$defs/money" }
+            }
+          }
+        }
+      }
+    },
+    "service": {
+      "type": "object",
+      "required": ["provider", "service", "lines", "cost", "prior_cost", "change_amount", "change_pct", "tokens"],
+      "additionalProperties": false,
+      "properties": {
+        "provider": { "type": "string" },
+        "service": { "type": "string" },
+        "lines": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+        "cost": { "$ref": "urn:variancelens:schema:common#/$defs/money" },
+        "prior_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money_or_null" },
+        "change_amount": { "$ref": "urn:variancelens:schema:common#/$defs/money_or_null" },
+        "change_pct": { "$ref": "urn:variancelens:schema:common#/$defs/pct_or_null" },
+        "tokens": {
+          "description": "Token figures only when every line of the service this month is measured in tokens.",
+          "type": "object",
+          "required": ["available", "reason", "token_quantity", "cost_per_million_tokens"],
+          "additionalProperties": false,
+          "properties": {
+            "available": { "type": "boolean" },
+            "reason": { "type": ["string", "null"] },
+            "token_quantity": {
+              "anyOf": [{ "$ref": "urn:variancelens:schema:common#/$defs/decimal" }, { "type": "null" }]
+            },
+            "cost_per_million_tokens": { "$ref": "urn:variancelens:schema:common#/$defs/money_or_null" }
+          }
+        }
+      }
+    },
+    "usd6": {
+      "description": "Estimated USD with six decimal places.",
+      "type": "string",
+      "pattern": "^-?[0-9]+\\.[0-9]{6}$"
+    },
+    "own_llm_usage": {
+      "type": "object",
+      "required": ["available", "reason", "note", "calls", "total_tokens", "cost_usd", "models"],
+      "additionalProperties": false,
+      "properties": {
+        "available": { "const": true },
+        "reason": { "type": "null" },
+        "note": { "type": "string" },
+        "calls": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+        "total_tokens": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+        "cost_usd": { "$ref": "#/$defs/usd6" },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "model",
+              "prompt_name",
+              "prompt_version",
+              "calls",
+              "ok_calls",
+              "error_calls",
+              "refused_calls",
+              "prompt_tokens",
+              "completion_tokens",
+              "total_tokens",
+              "cost_usd"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "model": { "type": "string" },
+              "prompt_name": { "type": "string" },
+              "prompt_version": { "type": "string" },
+              "calls": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+              "ok_calls": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+              "error_calls": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+              "refused_calls": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+              "prompt_tokens": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+              "completion_tokens": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+              "total_tokens": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+              "cost_usd": { "$ref": "#/$defs/usd6" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

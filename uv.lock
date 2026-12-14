@@ -42,6 +42,7 @@ bigquery = [
     { name = "google-cloud-bigquery" },
 ]
 dev = [
+    { name = "jsonschema" },
     { name = "pytest" },
     { name = "ruff" },
     { name = "sqlglot" },
@@ -52,6 +53,7 @@ llm = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "jsonschema" },
     { name = "pytest" },
     { name = "ruff" },
     { name = "sqlglot" },
@@ -65,6 +67,7 @@ requires-dist = [
     { name = "google-cloud-bigquery", specifier = ">=3.17" },
     { name = "google-cloud-bigquery", marker = "extra == 'bigquery'", specifier = ">=3.17" },
     { name = "jinja2", specifier = ">=3.1" },
+    { name = "jsonschema", marker = "extra == 'dev'", specifier = ">=4.20" },
     { name = "litellm", specifier = ">=1.40" },
     { name = "litellm", marker = "extra == 'llm'", specifier = ">=1.40" },
     { name = "pandas", specifier = ">=2.1" },
@@ -80,6 +83,7 @@ provides-extras = ["bigquery", "llm", "dev"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "jsonschema", specifier = ">=4.20" },
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.8" },
     { name = "sqlglot", specifier = ">=25" },

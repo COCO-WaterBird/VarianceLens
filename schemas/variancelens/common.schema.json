@@ -1,0 +1,310 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:variancelens:schema:common",
+  "title": "VarianceLens shared definitions",
+  "description": "Definitions shared by the VarianceLens JSON schemas (REQ-020). A change here changes every schema that refers to it: bump their schema_version too.",
+  "$defs": {
+    "money": {
+      "description": "Amount in the billing currency as a decimal string with two places, e.g. \"1234.50\" (never a JSON number, so no float rounding).",
+      "type": "string",
+      "pattern": "^-?[0-9]+\\.[0-9]{2}$"
+    },
+    "money_or_null": {
+      "anyOf": [{ "$ref": "#/$defs/money" }, { "type": "null" }]
+    },
+    "pct": {
+      "description": "Percentage as a decimal string with one place, e.g. \"19.6\" for 19.6%.",
+      "type": "string",
+      "pattern": "^-?[0-9]+\\.[0-9]$"
+    },
+    "pct_or_null": {
+      "anyOf": [{ "$ref": "#/$defs/pct" }, { "type": "null" }]
+    },
+    "decimal": {
+      "description": "Exact decimal as a string, any number of places; may use an exponent (\"1.2E-7\") for very small LLM costs.",
+      "type": "string",
+      "pattern": "^-?[0-9]+(\\.[0-9]+)?(E[-+]?[0-9]+)?$"
+    },
+    "month": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "cost_metric": {
+      "description": "FOCUS cost metric; figures of different metrics are never added together.",
+      "enum": ["BilledCost", "EffectiveCost"]
+    },
+    "currency": {
+      "description": "ISO 4217 billing currency.",
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "availability": {
+      "description": "Whether an analysis could be done on this data; reason says why not.",
+      "type": "object",
+      "required": ["available", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "available": { "type": "boolean" },
+        "reason": { "type": ["string", "null"] }
+      }
+    },
+    "unavailable": {
+      "description": "A section that could not be produced: only the availability flag and the reason.",
+      "type": "object",
+      "required": ["available", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "available": { "const": false },
+        "reason": { "type": "string" }
+      }
+    },
+    "data_source": {
+      "type": "object",
+      "required": ["name", "synthetic"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "synthetic": { "type": "boolean" }
+      }
+    },
+    "verification": {
+      "description": "Result of checking the commentary against the facts; null when no commentary was checked.",
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["passed", "numbers_checked", "numbers_matched", "problems"],
+          "additionalProperties": false,
+          "properties": {
+            "passed": { "type": "boolean" },
+            "numbers_checked": { "$ref": "#/$defs/count" },
+            "numbers_matched": { "$ref": "#/$defs/count" },
+            "problems": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      ]
+    },
+    "department_numbers": {
+      "description": "Budget and month-over-month figures of one department-month (current-period cost; corrections apart).",
+      "type": "object",
+      "properties": {
+        "actual_cost": { "$ref": "#/$defs/money" },
+        "budget": { "$ref": "#/$defs/money_or_null" },
+        "variance_amount": { "$ref": "#/$defs/money_or_null" },
+        "variance_pct": { "$ref": "#/$defs/pct_or_null" },
+        "prior_month_cost": { "$ref": "#/$defs/money_or_null" },
+        "mom_change_amount": { "$ref": "#/$defs/money_or_null" },
+        "mom_change_pct": { "$ref": "#/$defs/pct_or_null" },
+        "correction_cost": { "$ref": "#/$defs/money" }
+      },
+      "required": [
+        "actual_cost",
+        "budget",
+        "variance_amount",
+        "variance_pct",
+        "prior_month_cost",
+        "mom_change_amount",
+        "mom_change_pct",
+        "correction_cost"
+      ]
+    },
+    "driver": {
+      "description": "A provider x service change behind a finding, from SQL.",
+      "type": "object",
+      "required": ["provider", "service", "cost", "prior_cost", "change_amount", "change_pct"],
+      "additionalProperties": false,
+      "properties": {
+        "provider": { "type": "string" },
+        "service": { "type": "string" },
+        "cost": { "$ref": "#/$defs/money" },
+        "prior_cost": { "$ref": "#/$defs/money" },
+        "change_amount": { "$ref": "#/$defs/money" },
+        "change_pct": { "$ref": "#/$defs/pct_or_null" }
+      }
+    },
+    "finding_id": {
+      "description": "Present only in the facts given to the model (report file): F1, F2, ...",
+      "type": "string",
+      "pattern": "^F[1-9][0-9]*$"
+    },
+    "budget_finding": {
+      "type": "object",
+      "allOf": [{ "$ref": "#/$defs/department_numbers" }],
+      "required": ["kind", "department", "severity", "drivers"],
+      "unevaluatedProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/finding_id" },
+        "kind": { "enum": ["over_budget", "under_budget", "mom_swing"] },
+        "department": { "type": "string" },
+        "severity": { "enum": ["alert", "notable"] },
+        "drivers": { "type": "array", "items": { "$ref": "#/$defs/driver" } }
+      }
+    },
+    "unallocated_finding": {
+      "type": "object",
+      "required": ["kind", "department", "severity", "unallocated_cost", "unallocated_pct", "threshold_pct", "drivers"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/finding_id" },
+        "kind": { "const": "unallocated" },
+        "department": { "const": "Unallocated" },
+        "severity": { "const": "alert" },
+        "unallocated_cost": { "$ref": "#/$defs/money" },
+        "unallocated_pct": { "$ref": "#/$defs/pct" },
+        "threshold_pct": { "$ref": "#/$defs/pct" },
+        "drivers": { "type": "array", "maxItems": 0 }
+      }
+    },
+    "daily_spike_finding": {
+      "type": "object",
+      "required": [
+        "kind",
+        "department",
+        "severity",
+        "date",
+        "day_cost",
+        "baseline_mean",
+        "baseline_days",
+        "excess_cost",
+        "z_score",
+        "drivers"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/finding_id" },
+        "kind": { "const": "daily_spike" },
+        "department": { "type": "string" },
+        "severity": { "const": "alert" },
+        "date": { "$ref": "#/$defs/date" },
+        "day_cost": { "$ref": "#/$defs/money" },
+        "baseline_mean": { "$ref": "#/$defs/money" },
+        "baseline_days": { "$ref": "#/$defs/count" },
+        "excess_cost": { "$ref": "#/$defs/money" },
+        "z_score": {
+          "description": "Two decimal places; null for a flat baseline (standard deviation 0).",
+          "anyOf": [{ "$ref": "#/$defs/money" }, { "type": "null" }]
+        },
+        "drivers": { "type": "array", "maxItems": 0 }
+      }
+    },
+    "finding": {
+      "oneOf": [
+        { "$ref": "#/$defs/budget_finding" },
+        { "$ref": "#/$defs/unallocated_finding" },
+        { "$ref": "#/$defs/daily_spike_finding" }
+      ]
+    },
+    "facts": {
+      "description": "Variance facts of one month: aggregates and names only, every figure from SQL.",
+      "type": "object",
+      "required": [
+        "report_month",
+        "cost_metric",
+        "currency",
+        "rules_version",
+        "thresholds_version",
+        "coverage",
+        "availability",
+        "totals",
+        "departments",
+        "corrections",
+        "unallocated",
+        "findings"
+      ],
+      "properties": {
+        "report_month": { "$ref": "#/$defs/month" },
+        "cost_metric": { "$ref": "#/$defs/cost_metric" },
+        "currency": { "$ref": "#/$defs/currency" },
+        "rules_version": { "type": "string" },
+        "thresholds_version": { "type": "string" },
+        "coverage": {
+          "type": "object",
+          "required": ["first_charge_date", "last_charge_date", "line_count", "month_complete"],
+          "additionalProperties": false,
+          "properties": {
+            "first_charge_date": { "anyOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
+            "last_charge_date": { "anyOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
+            "line_count": { "$ref": "#/$defs/count" },
+            "month_complete": { "type": "boolean" }
+          }
+        },
+        "availability": {
+          "type": "object",
+          "required": ["budget_variance", "month_over_month", "variance_drivers", "full_month", "daily_anomalies"],
+          "additionalProperties": false,
+          "properties": {
+            "budget_variance": { "$ref": "#/$defs/availability" },
+            "month_over_month": { "$ref": "#/$defs/availability" },
+            "variance_drivers": { "$ref": "#/$defs/availability" },
+            "full_month": { "$ref": "#/$defs/availability" },
+            "daily_anomalies": { "$ref": "#/$defs/availability" }
+          }
+        },
+        "totals": {
+          "type": "object",
+          "required": [
+            "total_cost",
+            "corrections",
+            "current_period_cost",
+            "budgeted_departments_cost",
+            "budget",
+            "variance_amount",
+            "variance_pct",
+            "note"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "total_cost": { "$ref": "#/$defs/money" },
+            "corrections": { "$ref": "#/$defs/money" },
+            "current_period_cost": { "$ref": "#/$defs/money" },
+            "budgeted_departments_cost": { "$ref": "#/$defs/money_or_null" },
+            "budget": { "$ref": "#/$defs/money_or_null" },
+            "variance_amount": { "$ref": "#/$defs/money_or_null" },
+            "variance_pct": { "$ref": "#/$defs/pct_or_null" },
+            "note": { "type": "string" }
+          }
+        },
+        "departments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "allOf": [{ "$ref": "#/$defs/department_numbers" }],
+            "required": ["department"],
+            "unevaluatedProperties": false,
+            "properties": { "department": { "type": "string" } }
+          }
+        },
+        "corrections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["department", "amount"],
+            "additionalProperties": false,
+            "properties": {
+              "department": { "type": "string" },
+              "amount": { "$ref": "#/$defs/money" }
+            }
+          }
+        },
+        "unallocated": {
+          "type": "object",
+          "required": ["cost", "share_pct"],
+          "additionalProperties": false,
+          "properties": {
+            "cost": { "$ref": "#/$defs/money_or_null" },
+            "share_pct": { "$ref": "#/$defs/pct_or_null" }
+          }
+        },
+        "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } }
+      }
+    }
+  }
+}

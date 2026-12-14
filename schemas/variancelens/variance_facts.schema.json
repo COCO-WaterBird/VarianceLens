@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:variancelens:schema:variance_facts",
+  "title": "Variance facts (python -m variancelens variance)",
+  "description": "What `variance --month` prints: the month's variance facts, optionally with a period-over-period comparison (--period-months). Money and percentages are decimal strings; every figure names its cost metric through cost_metric.",
+  "type": "object",
+  "allOf": [{ "$ref": "urn:variancelens:schema:common#/$defs/facts" }],
+  "required": ["schema", "schema_version"],
+  "unevaluatedProperties": false,
+  "properties": {
+    "schema": { "const": "variance_facts" },
+    "schema_version": { "const": "1.0" },
+    "period_over_period": {
+      "description": "Two adjacent windows of whole months; present only with --period-months.",
+      "type": "object",
+      "required": ["cost_metric", "currency", "period_months", "current_period", "prior_period", "available"],
+      "additionalProperties": false,
+      "properties": {
+        "cost_metric": { "$ref": "urn:variancelens:schema:common#/$defs/cost_metric" },
+        "currency": { "$ref": "urn:variancelens:schema:common#/$defs/currency" },
+        "period_months": { "type": "integer", "minimum": 1 },
+        "current_period": { "$ref": "#/$defs/window" },
+        "prior_period": { "$ref": "#/$defs/window" },
+        "available": { "type": "boolean" },
+        "reason": { "type": "string" },
+        "departments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["department", "current_cost", "prior_cost", "change_amount", "change_pct"],
+            "additionalProperties": false,
+            "properties": {
+              "department": { "type": "string" },
+              "current_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money" },
+              "prior_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money" },
+              "change_amount": { "$ref": "urn:variancelens:schema:common#/$defs/money" },
+              "change_pct": { "$ref": "urn:variancelens:schema:common#/$defs/pct_or_null" }
+            }
+          }
+        },
+        "drivers": {
+          "description": "Per department (key), the provider x service changes between the windows.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["provider", "service", "current_cost", "prior_cost", "change_amount", "change_pct"],
+              "additionalProperties": false,
+              "properties": {
+                "provider": { "type": "string" },
+                "service": { "type": "string" },
+                "current_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money" },
+                "prior_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money" },
+                "change_amount": { "$ref": "urn:variancelens:schema:common#/$defs/money" },
+                "change_pct": { "$ref": "urn:variancelens:schema:common#/$defs/pct_or_null" }
+              }
+            }
+          }
+        }
+      },
+      "if": { "properties": { "available": { "const": true } } },
+      "then": { "required": ["departments", "drivers"], "not": { "required": ["reason"] } },
+      "else": { "required": ["reason"], "not": { "anyOf": [{ "required": ["departments"] }, { "required": ["drivers"] }] } }
+    },
+    "findings": {
+      "type": "array",
+      "items": { "not": { "required": ["id"] } }
+    }
+  },
+  "$defs": {
+    "window": {
+      "type": "object",
+      "required": ["first_month", "last_month"],
+      "additionalProperties": false,
+      "properties": {
+        "first_month": { "$ref": "urn:variancelens:schema:common#/$defs/month" },
+        "last_month": { "$ref": "urn:variancelens:schema:common#/$defs/month" }
+      }
+    }
+  }
+}

@@ -138,6 +138,42 @@ sums to `shared_allocated` per department, month and metric).
 
 ### Report outputs and LLM usage log (generated, git-ignored)
 
+JSON contracts (REQ-020): every document below, and the stdout of `rebuild`,
+`variance` and `evals`, starts with `schema` (its name) and `schema_version`
+(`MAJOR.MINOR`, currently `1.0`). Each is described by a JSON Schema (Draft
+2020-12) in `schemas/variancelens/<schema>.schema.json`; shared definitions
+(money, percentages, months, findings, facts) are in `common.schema.json`.
+
+| Schema | Produced by |
+|---|---|
+| `variance_facts` | `variance` stdout |
+| `report` | `report_<month>.json` |
+| `run` | `run_<id>.json` and `report` stdout |
+| `showback` | `showback_<month>.json` |
+| `ai_spend` | `ai-spend` stdout |
+| `rebuild_summary` | `rebuild` stdout |
+| `evals_summary` | `evals` stdout |
+| `llm_usage_record` | each line of `llm_usage.jsonl` |
+
+Conventions:
+
+* Money is a string with two decimal places (`"1234.50"`) and a percentage
+  a string with one (`"19.6"`), never a JSON number.
+* Estimated LLM USD in the run record, usage log and evals summary is an
+  exact decimal string and may use an exponent for tiny amounts (`"1.2E-7"`).
+* `null` means not available, and an availability object says why.
+* Documents built from SQL reject unknown fields. The model-written
+  commentary guarantees only what verification enforces (see below).
+* Usage-log lines written before REQ-020 have no stamp; read them as 1.0.
+
+Validation: `variancelens.schemas.validator("<schema>")` returns a
+`jsonschema` validator with every schema registered (`jsonschema` is in the
+dev group).
+
+Versioning: a new optional field is a minor bump; removing, renaming or
+retyping a field is a major bump. `tests/unit/test_schemas.py` records each
+file's version and SHA-256, so an unversioned change fails CI.
+
 | File | One per | Fields |
 |---|---|---|
 | `outputs/variancelens/report_<month>.md` | report | totals, findings with SQL drivers, departments, corrections, unavailable analyses; with a verified commentary also the summary, explanations, actions and the hypotheses under their own heading |
@@ -153,7 +189,13 @@ Commentary shape (prompt `prompts/variancelens_commentary.md`): `headline`,
 `explanation`, `observed_drivers[]` of `provider` and `service` from that
 finding's SQL drivers, `hypotheses[]` of `statement` and `status` =
 `unverified: needs confirmation by the budget owner`, `recommended_action`,
-`numbers`), `data_caveats[]`. Evaluation cases: `evals/README.md`.
+`numbers`), `data_caveats[]`. Guaranteed in a verified report (schema
+`report`): `headline`, `overview` and `items`, and in each item
+`finding_id` (a finding of the facts), `department`, `kind`, `explanation`,
+`numbers`, `observed_drivers` and `hypotheses` (each object or array, or
+`null`); hypotheses carry the exact unverified status. `title`,
+`recommended_action` and `data_caveats` are asked for but not enforced, and
+the model may add keys. Evaluation cases: `evals/README.md`.
 
 ## Default source `focus-gcp`: real Google Cloud rows of the FOCUS 1.0 sample
 

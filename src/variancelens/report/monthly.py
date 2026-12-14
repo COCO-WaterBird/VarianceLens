@@ -25,6 +25,7 @@ from ..config import OUTPUTS_DIR, RUNS_DIR, Settings
 from ..explain.commentary import facts_for_llm, load_prompt, make_offline_writer
 from ..explain.llm import LLMClient, UsageTracker, is_offline
 from ..explain.verify import produce_verified_commentary
+from ..schemas import stamp
 from ..variance.analysis import find_variances
 from ..warehouse import Warehouse
 from .markdown import render_markdown
@@ -50,7 +51,7 @@ class ReportRun:
     verification: dict[str, Any] | None = None
 
     def as_dict(self) -> dict[str, Any]:
-        return dict(self.__dict__)
+        return stamp("run", dict(self.__dict__))
 
 
 def build_report(
@@ -100,15 +101,18 @@ def build_report(
     verification = outcome.verification.as_dict() if outcome.verification else None
     json_path.write_text(
         json.dumps(
-            {
-                "run_id": run_id,
-                "status": outcome.status,
-                "model": model,
-                "prompt": {"name": prompt.name, "version": prompt.version},
-                "verification": verification,
-                "facts": facts,
-                "commentary": outcome.commentary,
-            },
+            stamp(
+                "report",
+                {
+                    "run_id": run_id,
+                    "status": outcome.status,
+                    "model": model,
+                    "prompt": {"name": prompt.name, "version": prompt.version},
+                    "verification": verification,
+                    "facts": facts,
+                    "commentary": outcome.commentary,
+                },
+            ),
             indent=2,
         )
         + "\n",
