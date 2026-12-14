@@ -287,8 +287,8 @@ Order: reports before delivery, delivery before automation.
 |---|---|---|
 | 1 | REQ-008 Showback Reporting | department direct / shared / total, billed and effective |
 | 2 | REQ-010 Anomaly Detection | calendar-day baseline (fixes the 28-row window) |
-| 3 | REQ-011 AI/LLM Spend Analysis | AI services in the bill plus own LLM usage mart |
-| 4 | REQ-020 API & JSON Integration | documented JSON shapes for facts, report and run log |
+| 3 | REQ-011 AI/LLM Spend Analysis | AI services in the bill plus own LLM usage mart. As built: `mart_ai_spend` (FOCUS AI category, tokens only for `token`/`tokens` units) and `ai-spend` JSON command with the usage log loaded into `raw_llm_usage`; not yet in the monthly report |
+| 4 | REQ-020 API & JSON Integration | documented JSON shapes for facts, report and run log. As built: JSON Schema per document in `schemas/variancelens/`, `schema` / `schema_version` stamped on every output, versions fingerprinted in tests; no HTTP API |
 | 5 | REQ-013 Stakeholder Notifications | Slack, email, dry run, owner per finding |
 | 6 | REQ-016 Error Handling & Recovery | exceptions, exit codes, alerts, safe rerun |
 | 7 | REQ-015 Workflow Monitoring | per-step run log; daily checks-only run |

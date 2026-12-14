@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:variancelens:schema:evals_summary",
+  "title": "Commentary evaluation summary (python -m variancelens evals, make evals)",
+  "description": "What `evals` prints: the model and prompt scored, how many cases passed, and one result per case in evals/cases/.",
+  "type": "object",
+  "required": ["schema", "schema_version", "model", "prompt_version", "cases", "passed", "first_attempt", "cost_usd", "results"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "evals_summary" },
+    "schema_version": { "const": "1.0" },
+    "model": { "type": "string" },
+    "prompt_version": { "type": "string" },
+    "cases": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+    "passed": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+    "first_attempt": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+    "cost_usd": {
+      "description": "Estimated from LiteLLM's price map; not billed cost.",
+      "$ref": "urn:variancelens:schema:common#/$defs/decimal"
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "case",
+          "passed",
+          "status",
+          "attempts",
+          "findings",
+          "numbers",
+          "coverage",
+          "grounding",
+          "hypotheses_labelled",
+          "tokens",
+          "cost_usd",
+          "problems"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "case": { "type": "string" },
+          "passed": { "type": "boolean" },
+          "status": { "enum": ["verified", "fallback"] },
+          "attempts": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+          "findings": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+          "numbers": { "description": "Share of figures that match the facts, 0 to 1.", "type": "number", "minimum": 0, "maximum": 1 },
+          "coverage": { "type": "boolean" },
+          "grounding": { "type": "boolean" },
+          "hypotheses_labelled": { "type": "boolean" },
+          "tokens": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+          "cost_usd": { "$ref": "urn:variancelens:schema:common#/$defs/decimal" },
+          "problems": { "type": "array", "items": { "type": ["string", "null"] } }
+        }
+      }
+    }
+  }
+}

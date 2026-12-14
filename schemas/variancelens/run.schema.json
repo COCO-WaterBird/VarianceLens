@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:variancelens:schema:run",
+  "title": "Report run record (runs/variancelens/run_<id>.json, also printed by `report`)",
+  "description": "One file per `report` run: outcome, attempts, files written, LLM tokens and estimated USD, alerts.",
+  "type": "object",
+  "required": [
+    "schema",
+    "schema_version",
+    "run_id",
+    "report_month",
+    "cost_metric",
+    "model",
+    "prompt_version",
+    "status",
+    "attempts",
+    "markdown_path",
+    "json_path",
+    "usage_path",
+    "tokens_used",
+    "cost_usd",
+    "alerts",
+    "verification"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "run" },
+    "schema_version": { "const": "1.0" },
+    "run_id": { "type": "string" },
+    "report_month": { "$ref": "urn:variancelens:schema:common#/$defs/month" },
+    "cost_metric": { "$ref": "urn:variancelens:schema:common#/$defs/cost_metric" },
+    "model": { "type": "string" },
+    "prompt_version": { "type": "string" },
+    "status": { "enum": ["verified", "fallback"] },
+    "attempts": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+    "markdown_path": { "type": "string" },
+    "json_path": { "type": "string" },
+    "usage_path": { "type": "string" },
+    "tokens_used": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+    "cost_usd": {
+      "description": "Estimated from LiteLLM's price map; not billed cost.",
+      "$ref": "urn:variancelens:schema:common#/$defs/decimal"
+    },
+    "alerts": { "type": "array", "items": { "type": "string" } },
+    "verification": { "$ref": "urn:variancelens:schema:common#/$defs/verification" }
+  }
+}

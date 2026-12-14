@@ -95,7 +95,7 @@ updated with evidence; remaining limitations are written down.
 * Dashboard: Looker Studio on top of `finops_mart` (`docs/looker_studio.md`)
 * Automation: GitHub Actions with Workload Identity Federation to GCP
 
-Optional dependency groups: `dev` (pytest, sqlglot), `llm` (litellm),
+Optional dependency groups: `dev` (pytest, sqlglot, jsonschema), `llm` (litellm),
 `bigquery`. Core code must run with only the base dependencies plus `dev`.
 
 ## Commands
@@ -138,6 +138,7 @@ make rebuild                                               # variancelens: rebui
 uv run python -m variancelens variance --month 2026-11     # variancelens: variance facts JSON (--metric BilledCost|EffectiveCost, --period-months N); exit 2 if a check or the report total fails
 uv run python -m variancelens report --month 2026-11 --model offline-faulty   # variancelens: report with verified AI commentary, or data only + alert (offline | offline-flaky | offline-faulty | LiteLLM name)
 uv run python -m variancelens showback --month 2026-11     # variancelens: department showback (direct / shared / total per metric, shared breakdown); exit 2 if a check or a total fails
+uv run python -m variancelens ai-spend --month 2026-11     # variancelens: AI services in the bill + own LLM usage (estimated USD), JSON on stdout (--metric, --usage-log); exit 2 if a check fails
 make demo                                                  # variancelens: rebuild + report + showback for 2026-11 (LLM_MODEL, offline by default)
 make evals                                                 # variancelens: score LLM_MODEL on every case in evals/cases/ (exit 1 if one fails)
 ```
@@ -221,6 +222,7 @@ BigQuery SQL with sqlglot.
 * `sql/variancelens/` - SQL of the `variancelens` package (templates use `{{ ds }}`, `{{ MONEY }}`, `{{ TIMESTAMP }}`, `col()`, `month_str()`, `money_str()`, `month_spine()` (one row per month, so a missing month is 0, not skipped), `{{ TOLERANCE }}` = `config.RECONCILIATION_TOLERANCE`; `analysis/` holds parameterised queries run by `variancelens.variance`, thresholds in `config/variance_thresholds.yaml`, cost metric from `VARIANCELENS_COST_METRIC`); every file must render and parse as BigQuery (`tests/unit/test_sql_bigquery.py`)
 * `src/finops_reporter/` - pipeline modules
 * `prompts/` - versioned LLM prompts (front matter with `version`); `variance_summary.md` for `finops_reporter`, `variancelens_commentary.md` for `variancelens`
+* `schemas/variancelens/` - JSON Schema (Draft 2020-12) for every JSON document `variancelens` writes or prints, plus `common.schema.json`; versions read by `src/variancelens/schemas.py`
 * `evals/cases/` - commentary evaluation cases (SQL facts from the sample, written by `scripts/make_eval_cases.py`); `evals/README.md`
 * `scripts/` - data download, synthesis, export, validator, failure simulation, GCP setup
 * `tests/` - pytest suite
@@ -317,6 +319,16 @@ In the `variancelens` package: edit `prompts/variancelens_commentary.md` and bum
 writer), `explain/verify.py`, `explain/evals.py` (scores),
 `report/markdown.py`, and `tests/unit/test_commentary.py`. Then run
 `make evals` (every case must pass offline) and drill `--model offline-faulty`.
+
+### Changing a JSON output (`variancelens`)
+
+Every JSON document has a schema in `schemas/variancelens/`. Change the code
+and the schema together, then bump `schema_version` in the schema file:
+minor for a new optional field, major for a removed, renamed or retyped
+field. A change to `common.schema.json` bumps every schema that uses it.
+Record the new version and SHA-256 in `FINGERPRINTS` in
+`tests/unit/test_schemas.py`, update `docs/data_dictionary.md`, and run
+`pytest tests/unit/test_schemas.py`. Never stamp the facts sent to the model.
 
 ### Adding a setting
 
@@ -437,7 +449,7 @@ These hold for every change. A change that breaks one MUST NOT be merged.
 * Follow the existing code style and patterns; write clear, self-documenting code with descriptive names.
 * Do not introduce new dependencies without discussion. When one is agreed, put it in the right group in `pyproject.toml` (base, `dev`, `llm`, `bigquery`); validator-only packages go in `requirements-validator.txt`.
 * Compute in SQL, not pandas. Python orchestrates, applies thresholds and formats; aggregation and allocation stay in `sql/`.
-* Keep output contracts backward-compatible unless the change is explicitly about them: `outputs/report_<month>.json`, `runs/run_<id>.json`, the `finops_mart` tables Looker Studio reads, and the log tables `llm_usage` / `ai_summaries`.
+* Keep output contracts backward-compatible unless the change is explicitly about them: `outputs/report_<month>.json`, `runs/run_<id>.json`, the `finops_mart` tables Looker Studio reads, and the log tables `llm_usage` / `ai_summaries`. For `variancelens`, the contracts are the schemas in `schemas/variancelens/`; a breaking change bumps the major `schema_version`.
 * Log tables are created with `CREATE TABLE IF NOT EXISTS` and are append-only. Adding a column does not migrate an existing BigQuery table; plan and document that step.
 * Each config file (`allocation_rules.yaml`, `thresholds.yaml`, prompts) carries a `version`; bump it on every change.
 * Money in reports is formatted like `$12,345.67`, percentages like `19.6%`.

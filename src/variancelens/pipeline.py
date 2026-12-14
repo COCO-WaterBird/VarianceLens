@@ -25,6 +25,12 @@ department's direct, shared and total cost for BilledCost and EffectiveCost,
 and which shared services its shared cost came from. No LLM is involved; the
 files are identical on every rerun with the same data.
 
+``python -m variancelens ai-spend --month YYYY-MM [--metric] [--usage-log]``
+(REQ-011) does the same checks, loads the LLM usage log (default
+``runs/variancelens/llm_usage.jsonl``) into ``raw_llm_usage`` and prints the
+month's AI spend as JSON: AI services in the bill, and VarianceLens's own LLM
+calls, never added together.
+
 ``python -m variancelens evals [--model]`` runs every case in ``evals/cases/``
 and prints the scores; exit 1 if any case fails.
 
@@ -44,11 +50,14 @@ from pathlib import Path
 
 from .config import COST_METRICS, OUTPUTS_DIR, RUNS_DIR, SAMPLE_DIR, Settings
 from .explain.evals import run_evals
+from .ingest.llm_usage import load_llm_usage
 from .ingest.load import load_sample
 from .report.monthly import build_report
 from .report.showback import write_showback
+from .schemas import stamp
 from .transform.models import build_models
 from .transform.quality import CheckResult, blocking_failures, run_checks
+from .variance.ai_spend import ai_spend
 from .variance.analysis import ReconciliationError, find_variances, period_over_period, to_json
 from .warehouse import Warehouse, connect
 
@@ -74,7 +83,7 @@ class RebuildSummary:
     def as_json(self) -> str:
         data = asdict(self)
         data["blocked"] = self.blocked
-        return json.dumps(data, indent=2, sort_keys=True)
+        return json.dumps(stamp("rebuild_summary", data), indent=2, sort_keys=True)
 
 
 def _money(value: Decimal | None) -> str:
@@ -125,6 +134,10 @@ def main(argv: list[str] | None = None) -> int:
     showback_cmd = sub.add_parser("showback", help="write the month's department showback (after rebuild)")
     showback_cmd.add_argument("--month", required=True, help="billing month, YYYY-MM")
     showback_cmd.add_argument("--out-dir", type=Path, default=OUTPUTS_DIR)
+    ai_cmd = sub.add_parser("ai-spend", help="print the month's cloud AI and own LLM spend as JSON (after rebuild)")
+    ai_cmd.add_argument("--month", required=True, help="billing month, YYYY-MM")
+    ai_cmd.add_argument("--metric", choices=COST_METRICS, help="default: VARIANCELENS_COST_METRIC")
+    ai_cmd.add_argument("--usage-log", type=Path, default=RUNS_DIR / "llm_usage.jsonl")
     evals_cmd = sub.add_parser("evals", help="score the commentary model on every case in evals/cases/")
     evals_cmd.add_argument("--model", help="default: LLM_MODEL")
     parser.add_argument("-v", "--verbose", action="store_true")
@@ -152,6 +165,8 @@ def main(argv: list[str] | None = None) -> int:
         return _report(wh, args.month, settings, args.metric, args.model, args.out_dir, args.runs_dir)
     if args.command == "showback":
         return _showback(wh, args.month, args.out_dir)
+    if args.command == "ai-spend":
+        return _ai_spend(wh, args.month, args.metric or settings.cost_metric, args.usage_log)
     if args.command == "variance":
         return _variance(wh, args.month, args.metric or settings.cost_metric, args.period_months)
     try:
@@ -190,7 +205,7 @@ def _variance(wh: Warehouse, month: str, metric: str, period_months: int | None)
         return EXIT_ERROR
     finally:
         wh.close()
-    print(to_json(facts))
+    print(to_json(stamp("variance_facts", facts)))
     return EXIT_OK
 
 
@@ -246,13 +261,28 @@ def _showback(wh: Warehouse, month: str, out_dir: Path) -> int:
     return EXIT_OK
 
 
+def _ai_spend(wh: Warehouse, month: str, metric: str, usage_log: Path) -> int:
+    try:
+        if _blocked(wh):
+            return EXIT_DQ
+        rows = load_llm_usage(wh, usage_log)
+        facts = ai_spend(wh, month, metric, rows, usage_log)
+    except Exception as exc:
+        log.error("AI spend for %s failed: %s (run `make rebuild` first if tables are missing)", month, exc)
+        return EXIT_ERROR
+    finally:
+        wh.close()
+    print(to_json(stamp("ai_spend", facts)))
+    return EXIT_OK
+
+
 def _evals(model: str, settings: Settings) -> int:
     try:
         summary = run_evals(model, settings)
     except Exception as exc:
         log.error("evals failed: %s", exc)
         return EXIT_ERROR
-    print(json.dumps(summary, indent=2))
+    print(json.dumps(stamp("evals_summary", summary), indent=2))
     if summary["passed"] != summary["cases"]:
         log.error("%d of %d eval cases failed", summary["cases"] - summary["passed"], summary["cases"])
         return EXIT_ERROR

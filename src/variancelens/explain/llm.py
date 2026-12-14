@@ -30,6 +30,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from ..config import OFFLINE_MODELS
+from ..schemas import stamp
 
 log = logging.getLogger(__name__)
 
@@ -149,7 +150,7 @@ class UsageTracker:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as fh:
             for record in self.records:
-                fh.write(json.dumps(asdict(record), default=str) + "\n")
+                fh.write(json.dumps(stamp("llm_usage_record", asdict(record)), default=str) + "\n")
 
 
 # (messages, attempt) -> model text; used for the offline models.

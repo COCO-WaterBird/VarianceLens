@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:variancelens:schema:rebuild_summary",
+  "title": "Rebuild summary (python -m variancelens rebuild, make rebuild)",
+  "description": "What `rebuild` prints: backend, dataset, row count of every table, staged totals per source and currency (both metrics, never added), every check result, and whether a blocking check failed.",
+  "type": "object",
+  "required": ["schema", "schema_version", "backend", "dataset", "tables", "totals", "checks", "blocked"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "rebuild_summary" },
+    "schema_version": { "const": "1.0" },
+    "backend": { "type": "string" },
+    "dataset": { "type": "string" },
+    "tables": {
+      "type": "object",
+      "additionalProperties": { "$ref": "urn:variancelens:schema:common#/$defs/count" }
+    },
+    "totals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source_system", "billing_currency", "lines", "billed_cost", "effective_cost"],
+        "additionalProperties": false,
+        "properties": {
+          "source_system": { "type": "string" },
+          "billing_currency": { "$ref": "urn:variancelens:schema:common#/$defs/currency" },
+          "lines": { "type": "string", "pattern": "^[0-9]+$" },
+          "billed_cost": { "$ref": "urn:variancelens:schema:common#/$defs/decimal" },
+          "effective_cost": { "$ref": "urn:variancelens:schema:common#/$defs/decimal" }
+        }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["check_name", "severity", "passed", "observed", "expected", "detail"],
+        "additionalProperties": false,
+        "properties": {
+          "check_name": { "type": "string" },
+          "severity": { "enum": ["error", "warn"] },
+          "passed": { "type": "boolean" },
+          "observed": { "type": "string" },
+          "expected": { "type": "string" },
+          "detail": { "type": "string" }
+        }
+      }
+    },
+    "blocked": { "type": "boolean" }
+  }
+}

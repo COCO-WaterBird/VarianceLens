@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:variancelens:schema:report",
+  "title": "Monthly report file (outputs/variancelens/report_<month>.json)",
+  "description": "Written by `report --month`: the facts exactly as the model saw them, the verification result and the commentary (null unless verified). The commentary part promises only what explain/verify.py enforces; other fields the prompt asks for may appear.",
+  "type": "object",
+  "required": ["schema", "schema_version", "run_id", "status", "model", "prompt", "verification", "facts", "commentary"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "report" },
+    "schema_version": { "const": "1.0" },
+    "run_id": { "type": "string" },
+    "status": { "enum": ["verified", "fallback"] },
+    "model": { "type": "string" },
+    "prompt": {
+      "type": "object",
+      "required": ["name", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" }
+      }
+    },
+    "verification": { "$ref": "urn:variancelens:schema:common#/$defs/verification" },
+    "facts": { "$ref": "#/$defs/model_facts" },
+    "commentary": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/commentary" }] }
+  },
+  "if": { "properties": { "status": { "const": "verified" } } },
+  "then": { "properties": { "commentary": { "type": "object" } } },
+  "else": { "properties": { "commentary": { "type": "null" } } },
+  "$defs": {
+    "model_facts": {
+      "description": "The variance facts as sent to the model: findings numbered F1.., data source named, no schema stamp.",
+      "type": "object",
+      "allOf": [{ "$ref": "urn:variancelens:schema:common#/$defs/facts" }],
+      "required": ["data_source"],
+      "unevaluatedProperties": false,
+      "properties": {
+        "data_source": { "$ref": "urn:variancelens:schema:common#/$defs/data_source" },
+        "findings": { "type": "array", "items": { "required": ["id"] } }
+      }
+    },
+    "commentary": {
+      "description": "Model-written; verified against the facts before it is kept.",
+      "type": "object",
+      "required": ["headline", "overview", "items"],
+      "properties": {
+        "headline": { "description": "One sentence." },
+        "overview": { "description": "Short paragraph." },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["finding_id", "department", "kind", "explanation", "numbers", "observed_drivers", "hypotheses"],
+            "properties": {
+              "finding_id": { "$ref": "urn:variancelens:schema:common#/$defs/finding_id" },
+              "department": { "type": "string" },
+              "kind": { "type": "string" },
+              "title": { "description": "Short title (asked for by the prompt, not enforced)." },
+              "explanation": { "description": "Every figure in it matches the facts." },
+              "numbers": {
+                "description": "Figures of the finding, each equal to the facts within the verification tolerance.",
+                "type": ["object", "null"]
+              },
+              "observed_drivers": {
+                "description": "Only drivers listed for this finding in the facts.",
+                "type": ["array", "null"],
+                "items": {
+                  "type": "object",
+                  "required": ["provider", "service"],
+                  "properties": {
+                    "provider": { "type": "string" },
+                    "service": { "type": "string" }
+                  }
+                }
+              },
+              "hypotheses": {
+                "description": "Possible causes, never presented as facts.",
+                "type": ["array", "null"],
+                "items": {
+                  "type": "object",
+                  "required": ["statement", "status"],
+                  "properties": {
+                    "statement": { "description": "Not blank." },
+                    "status": { "const": "unverified: needs confirmation by the budget owner" }
+                  }
+                }
+              },
+              "recommended_action": { "description": "Next step (asked for by the prompt, not enforced)." }
+            }
+          }
+        },
+        "data_caveats": { "description": "Every figure in them matches the facts." }
+      }
+    }
+  }
+}

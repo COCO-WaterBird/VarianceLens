@@ -220,7 +220,9 @@ def test_rebuild_twice_gives_identical_tables_and_totals(
     # 10 department-services (AI 2, Data 2, Engineering 1, Marketing 1, SRE 1, Shared 1, Unallocated 2).
     # mart_shared_breakdown: 4 months x 2 metrics x 5 receiving departments x 1 pool service = 40.
     # mart_daily_anomalies: 122 days (2026-08-01..2026-11-30) x 2 metrics x 5 departments with daily usage = 1220.
+    # mart_ai_spend: Vertex AI (AI department) only: 4 months x 2 metrics = 8.
     assert summary["tables"] == {
+        "mart_ai_spend": 8,
         "mart_daily_anomalies": 1220,
         "mart_shared_breakdown": 40,
         "mart_budget_variance": 48,

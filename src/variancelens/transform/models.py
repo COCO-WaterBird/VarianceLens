@@ -65,6 +65,7 @@ MODELS: tuple[Model, ...] = (
         allocation_context,
     ),
     Model("mart_variance_drivers", "variancelens/marts/mart_variance_drivers.sql", ("mart_cost_allocated",)),
+    Model("mart_ai_spend", "variancelens/marts/mart_ai_spend.sql", ("mart_cost_allocated",)),
     Model(
         "mart_daily_anomalies",
         "variancelens/marts/mart_daily_anomalies.sql",

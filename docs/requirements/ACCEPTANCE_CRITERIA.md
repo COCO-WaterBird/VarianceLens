@@ -240,13 +240,80 @@ the rules and thresholds live in `config/variance_thresholds.yaml`.
   its date, rendered in the report, and the offline commentary for it passes
   verification and the eval cases.
 
-* **AC-REQ-011** AI/LLM Spend Analysis: TODO.
+### REQ-011 Cloud and AI/LLM Spend Analysis
+
+Written 2026-12-14, before the work started. Two sources, never added
+together: AI services in the bill (ServiceCategory `AI and Machine
+Learning`) and VarianceLens's own LLM calls (the usage log).
+
+* **AC-REQ-011-1** Given AI lines of $4.00 (Gemini API) and $25.00 (Vertex
+  AI) in a month whose total is $105.00, and $2.00 of AI the month before,
+  then AI spend is $29.00, 27.6% of the month, $27.00 more than the prior
+  month, with per-service and per-department totals (by hand), for the named
+  cost metric; a month with billing but no AI line reports the analysis as
+  unavailable, with the reason.
+* **AC-REQ-011-2** Tokens are reported only when reliable: a service whose
+  every line is measured in tokens (2,000,000 tokens for $4.00) shows the
+  token count and $2.00 per million tokens; a service with one line in hours
+  and one in a scaled unit (`1K Tokens`) shows no token figure and says why.
+* **AC-REQ-011-3** Given a usage log with calls in two months, the month's
+  own LLM spend per model and prompt version (calls, ok / error / refused,
+  tokens, USD to six decimals) equals the hand totals; refused calls count
+  with zero tokens; no log file, or no call in the month, is reported
+  unavailable; a malformed log line loads nothing and names the line.
+* **AC-REQ-011-4** `python -m variancelens ai-spend --month YYYY-MM` runs the
+  checks, loads the log with a load job (no DML) and prints the JSON; the
+  output names the cost metric, labels synthetic data and the estimated
+  nature of own LLM cost, and contains no account, resource, line, run or
+  call IDs or tags.
+
 * **AC-REQ-013** Stakeholder Notifications: TODO.
 * **AC-REQ-014** Workflow Automation: TODO.
 * **AC-REQ-015** Workflow Monitoring: TODO.
 * **AC-REQ-016** Error Handling & Recovery: TODO.
 * **AC-REQ-018** Looker Studio Integration: TODO.
-* **AC-REQ-020** API & JSON Integration: TODO.
+
+### REQ-020 API and JSON Integration (written 2026-12-14)
+
+Scope: the JSON documents of the `variancelens` package get documented,
+versioned contracts. An HTTP API is out of scope (files and stdout only).
+
+* **AC-REQ-020-1** Every JSON document a `variancelens` command writes or
+  prints names its contract in two leading fields, `schema` and
+  `schema_version`. This covers the variance facts, the report file, the run
+  record (file and `report` stdout), the showback file, `ai-spend`, the rebuild
+  summary, the evals summary and each usage-log line. For each one a JSON
+  Schema (Draft 2020-12) lives in `schemas/variancelens/<schema>.schema.json`,
+  with shared definitions in `common.schema.json`. Each schema is itself
+  valid and declares its version as the `const` of `schema_version`.
+* **AC-REQ-020-2** The real outputs on the sample validate against their
+  schema. These include the fallback report (status `fallback`, commentary
+  null), a period comparison that is and one that is not available, the
+  first month (no month-over-month), and AI spend with no AI lines and no
+  usage log. Breaking the contract fails validation:
+  * money as a JSON number or with three decimal places;
+  * a missing required field;
+  * an unknown field in SQL-produced facts (such as an account or resource ID);
+  * a metric other than BilledCost or EffectiveCost;
+  * a finding without its id in the facts sent to the model;
+  * a verified report without commentary;
+  * an unlabelled hypothesis;
+  * a wrong version or a missing stamp.
+
+  The commentary schema promises only what `explain/verify.py` enforces, so
+  every verified commentary validates.
+* **AC-REQ-020-3** Versions are kept honest:
+  * The code stamps the version read from the schema file, never a literal.
+  * A test records each schema file's version and SHA-256, so a schema change
+    without a version change fails.
+  * Policy: a new optional field is a minor bump; a removed, renamed or
+    retyped field is a major bump.
+  * Usage-log lines written before REQ-020 (no stamp) still validate as 1.0.
+    A line with only one of the two stamp fields does not validate.
+* **AC-REQ-020-4** Stamping does not change what the model sees. The facts
+  and messages sent to the model carry no schema fields, and the eval cases
+  are unchanged. The report's facts equal the printed variance facts plus
+  the data source and finding ids. A showback rerun is still byte-identical.
 
 ## P2: Milestone 3 (stubs)
 
