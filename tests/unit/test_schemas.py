@@ -49,6 +49,8 @@ FINGERPRINTS = {
     # 1.1: optional channel attempts (REQ-016)
     "notify_summary": ("1.1", "a2e083d9141b1a46756872404b0fe8d718f11b4c1283fcce73f5ad59195fb93e"),
     "notification": ("1.0", "e99b0afbdefd32a0589d88a45f7496e548050270818774b990ff96ae5bdc7bdd"),
+    "step_record": ("1.0", "0c53bec42bb39064f07d32b0b0acc99bb07a5a4982b8c674e123f2e030eeb7f9"),
+    "workflow_status": ("1.0", "8df4eb89eb04aebfe42e4cbe3466b30ec32f3a7c0891ca5980b4a4c1aa3eb4d8"),
 }
 
 
@@ -71,6 +73,7 @@ def outputs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         mp.setenv("LLM_MODEL", "offline")  # never a real model, whatever .env says
         for name in NOTIFICATION_VARIABLES:  # module scope runs before the autouse guard: blank them here too
             mp.setenv(name, "")
+        mp.setenv("VARIANCELENS_STEP_LOG", str(tmp / "steps.jsonl"))  # this module's own step log (REQ-015)
         runs, out = tmp / "runs", tmp / "out"
 
         def cli(label: str, argv: list[str]) -> None:
@@ -100,6 +103,9 @@ def outputs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         wh.close()
         cli("ai_spend_none", ["ai-spend", "--month", "2026-11", "--usage-log", str(tmp / "no_such.jsonl")])
         cli("evals", ["evals", "--model", "offline"])
+        cli("status", ["status", "--month", "2026-11"])
+        steps = (tmp / "steps.jsonl").read_text(encoding="utf-8").splitlines()
+        docs["step_records"] = [json.loads(line) for line in steps]
     return docs
 
 
@@ -119,6 +125,7 @@ SCHEMA_OF = {
     "ai_spend_none": "ai_spend",
     "evals": "evals_summary",
     "notify_dry_run": "notify_summary",
+    "status": "workflow_status",
 }
 
 
@@ -168,6 +175,17 @@ def test_outputs_match_their_schema_ac_req_020_2(outputs: dict[str, Any], label:
 def test_usage_log_lines_match_their_schema_ac_req_020_2(outputs: dict[str, Any]) -> None:
     for line in outputs["usage_lines"]:
         assert errors("llm_usage_record", line) == []
+
+
+def test_step_records_match_their_schema_ac_req_020_2(outputs: dict[str, Any]) -> None:
+    """Every command run by the fixture (all but status) left one valid step record (REQ-015)."""
+    records = outputs["step_records"]
+    assert [r["step"] for r in records] == [
+        "rebuild", "variance", "variance", "variance", "variance", "report", "report", "notify",
+        "showback", "ai-spend", "ai-spend", "evals",
+    ]  # fmt: skip
+    for record in records:
+        assert errors("step_record", record) == []
 
 
 def test_variants_are_what_they_claim_ac_req_020_2(outputs: dict[str, Any]) -> None:

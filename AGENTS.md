@@ -139,6 +139,7 @@ uv run python -m variancelens variance --month 2026-11     # variancelens: varia
 uv run python -m variancelens report --month 2026-11 --model offline-faulty   # variancelens: report with verified AI commentary, or data only + alert (offline | offline-flaky | offline-faulty | LiteLLM name)
 uv run python -m variancelens showback --month 2026-11     # variancelens: department showback (direct / shared / total per metric, shared breakdown); exit 2 if a check or a total fails
 uv run python -m variancelens ai-spend --month 2026-11     # variancelens: AI services in the bill + own LLM usage (estimated USD), JSON on stdout (--metric, --usage-log); exit 2 if a check fails
+uv run python -m variancelens status --month 2026-11       # variancelens: workflow status (last run of each step, sources, checks, next action); changes nothing; exit 1 / 2 when unhealthy
 uv run python -m variancelens notify --month 2026-11       # variancelens: report notification to Slack / email with an owner per finding; dry run (outbox_<month>.json) when none configured; skips a report already sent (--force-send); exit 1 if a channel fails
 make demo                                                  # variancelens: rebuild + report + showback for 2026-11 (LLM_MODEL, offline by default)
 make evals                                                 # variancelens: score LLM_MODEL on every case in evals/cases/ (exit 1 if one fails)

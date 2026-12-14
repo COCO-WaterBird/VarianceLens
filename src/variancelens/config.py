@@ -10,7 +10,7 @@ login`` locally, Workload Identity Federation in CI).
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -47,6 +47,8 @@ SCHEMAS_DIR = ROOT / "schemas" / "variancelens"
 # Notifications (REQ-013): budget owner per department; delivered messages are logged to skip repeats.
 OWNERS_FILE = ROOT / "config" / "owners.yaml"
 SENT_LOG_NAME = "notifications.jsonl"
+# Workflow step log (REQ-015): one line per command run; path overridable with VARIANCELENS_STEP_LOG.
+STEP_LOG_NAME = "steps.jsonl"
 # Retry policy for delivery steps (REQ-016).
 DELIVERY_FILE = ROOT / "config" / "delivery.yaml"
 # Deterministic local writers: no network, no key, no cost (CI, demos, failure drills).
@@ -104,17 +106,7 @@ class Settings:
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None, env_file: Path | None = ENV_FILE) -> Settings:
         """Settings from ``environ`` (default: the process environment) over the values in ``env_file``."""
-        values: dict[str, str] = {}
-        if env_file is not None and env_file.is_file():
-            from dotenv import dotenv_values
-
-            values.update({k: v for k, v in dotenv_values(env_file).items() if v is not None})
-        values.update(os.environ if environ is None else environ)
-
-        def get(name: str) -> str | None:
-            value = (values.get(name) or "").strip()
-            return value or None
-
+        get = _env_reader(environ, env_file)
         duckdb_path = Path(get("VARIANCELENS_DUCKDB_PATH") or DEFAULT_DUCKDB_PATH)
         return cls(
             backend=get("VARIANCELENS_BACKEND") or "duckdb",
@@ -136,6 +128,31 @@ class Settings:
             email_from=get("EMAIL_FROM"),
             email_to=get("EMAIL_TO"),
         )
+
+
+def _env_reader(environ: Mapping[str, str] | None, env_file: Path | None) -> Callable[[str], str | None]:
+    """A lookup of ``environ`` (default: the process environment) over ``env_file``; blank means not set."""
+    values: dict[str, str] = {}
+    if env_file is not None and env_file.is_file():
+        from dotenv import dotenv_values
+
+        values.update({k: v for k, v in dotenv_values(env_file).items() if v is not None})
+    values.update(os.environ if environ is None else environ)
+
+    def get(name: str) -> str | None:
+        value = (values.get(name) or "").strip()
+        return value or None
+
+    return get
+
+
+def step_log_path(environ: Mapping[str, str] | None = None, env_file: Path | None = ENV_FILE) -> Path:
+    """The workflow step log (REQ-015): ``VARIANCELENS_STEP_LOG``, default ``runs/variancelens/steps.jsonl``.
+
+    Read on its own, not through ``Settings``, so a run that fails on a bad setting is still recorded.
+    """
+    path = Path(_env_reader(environ, env_file)("VARIANCELENS_STEP_LOG") or RUNS_DIR / STEP_LOG_NAME)
+    return path if path.is_absolute() else ROOT / path
 
 
 def _int(value: str | None, default: int, name: str) -> int:

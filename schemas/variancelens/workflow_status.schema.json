@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:variancelens:schema:workflow_status",
+  "title": "Workflow status of a month (status stdout)",
+  "description": "What the status command found (REQ-015): the last run of each step, each loaded source's coverage of the month, the checks, problems, warnings and the next thing to do. Read-only; checked_at makes each run different.",
+  "type": "object",
+  "required": [
+    "schema",
+    "schema_version",
+    "report_month",
+    "checked_at",
+    "healthy",
+    "exit_code",
+    "problems",
+    "warnings",
+    "next_action",
+    "warehouse",
+    "sources",
+    "checks",
+    "steps",
+    "step_log"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "workflow_status" },
+    "schema_version": { "const": "1.0" },
+    "report_month": { "$ref": "urn:variancelens:schema:common#/$defs/month" },
+    "checked_at": { "description": "ISO 8601 with UTC offset.", "type": "string", "format": "date-time" },
+    "healthy": { "description": "true when there is no problem; warnings allowed.", "type": "boolean" },
+    "exit_code": { "description": "0 healthy; 1 tables missing or a step whose last run failed; 2 a blocking check fails or no billing line for the month.", "enum": [0, 1, 2] },
+    "problems": { "type": "array", "items": { "type": "string" } },
+    "warnings": { "type": "array", "items": { "type": "string" } },
+    "next_action": { "type": ["string", "null"] },
+    "warehouse": {
+      "type": "object",
+      "required": ["backend", "dataset", "tables_present"],
+      "additionalProperties": false,
+      "properties": {
+        "backend": { "enum": ["duckdb", "bigquery"] },
+        "dataset": { "type": "string" },
+        "tables_present": { "type": "boolean" }
+      }
+    },
+    "sources": {
+      "description": "One per raw table in the load manifest; empty when tables are missing.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["table_name", "source_file", "rows_loaded", "loaded_at", "lines_in_month", "first_charge_date", "last_charge_date", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "table_name": { "type": "string" },
+          "source_file": { "description": "Path relative to the repository.", "type": "string" },
+          "rows_loaded": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+          "loaded_at": { "type": "string" },
+          "lines_in_month": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+          "first_charge_date": { "oneOf": [{ "$ref": "urn:variancelens:schema:common#/$defs/date" }, { "type": "null" }] },
+          "last_charge_date": { "oneOf": [{ "$ref": "urn:variancelens:schema:common#/$defs/date" }, { "type": "null" }] },
+          "status": { "description": "ok; partial: billing charges do not cover the whole billing period; missing_data: nothing for the month.", "enum": ["ok", "partial", "missing_data"] }
+        }
+      }
+    },
+    "checks": {
+      "type": "object",
+      "required": ["run", "passed", "failed_errors", "failed_warnings"],
+      "additionalProperties": false,
+      "properties": {
+        "run": { "description": "false when tables are missing.", "type": "boolean" },
+        "passed": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+        "failed_errors": { "type": "array", "items": { "type": "string" } },
+        "failed_warnings": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "steps": {
+      "description": "Every step in workflow order with its last run for the month (rebuild and evals: last run).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["step", "last_status", "run_id", "finished_at", "duration_seconds", "exit_code", "error"],
+        "additionalProperties": false,
+        "properties": {
+          "step": { "enum": ["rebuild", "variance", "report", "showback", "ai-spend", "notify", "evals"] },
+          "last_status": { "enum": ["ok", "blocked", "error", "not_run"] },
+          "run_id": { "type": ["string", "null"] },
+          "finished_at": { "type": ["string", "null"] },
+          "duration_seconds": { "type": ["number", "null"] },
+          "exit_code": { "enum": [0, 1, 2, null] },
+          "error": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "step_log": {
+      "type": "object",
+      "required": ["file", "records", "unreadable_lines"],
+      "additionalProperties": false,
+      "properties": {
+        "file": { "description": "File name only, never a local path.", "type": "string" },
+        "records": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+        "unreadable_lines": { "$ref": "urn:variancelens:schema:common#/$defs/count" }
+      }
+    }
+  }
+}
