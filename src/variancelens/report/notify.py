@@ -13,8 +13,9 @@ forced. A failed channel does not stop the other one.
 
 Webhook URLs and the SMTP password are secrets: errors are rebuilt without
 them (no exception chaining that could carry a URL) and every text that is
-logged or written passes through ``redact``. Retrying transient errors is
-REQ-016 and not done here.
+logged or written passes through ``redact``. Transient failures (timeouts,
+connection errors, HTTP 429/5xx, SMTP 4xx) are retried with the policy in
+``config/delivery.yaml`` (REQ-016, ``retry.py``); permanent ones fail at once.
 """
 
 from __future__ import annotations
@@ -34,9 +35,11 @@ from typing import Any
 import requests
 
 from ..config import OUTPUTS_DIR, RUNS_DIR, SENT_LOG_NAME, Settings
+from ..files import write_files_atomic
 from ..schemas import stamp
 from .markdown import finding_numbers, money, percent
 from .owners import Owners, load_owners
+from .retry import DeliveryError, RetryPolicy, TransientDeliveryError, deliver, load_retry_policy
 
 log = logging.getLogger(__name__)
 
@@ -52,8 +55,7 @@ KIND_LABEL = {
 }
 
 
-class DeliveryError(RuntimeError):
-    """A channel did not accept the message; the text never contains a secret."""
+__all__ = ["DeliveryError", "ReportFileError", "build_message", "load_report", "notify", "redact", "send_alert"]
 
 
 class ReportFileError(ValueError):
@@ -148,13 +150,27 @@ def dedupe_key(message: Message, channel: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def _retry_after(resp: Any) -> float | None:
+    value = (getattr(resp, "headers", None) or {}).get("Retry-After")
+    try:
+        return None if value is None else float(value)
+    except ValueError:  # an HTTP date: use the backoff instead
+        return None
+
+
 def post_slack(url: str, text: str) -> None:
+    """One post; ``TransientDeliveryError`` for timeouts, connection errors, 429 and 5xx (REQ-016)."""
     try:
         resp = requests.post(url, json={"text": text}, timeout=SLACK_TIMEOUT_S)
-    except requests.RequestException as exc:
-        raise DeliveryError(f"Slack webhook unreachable ({type(exc).__name__})") from None
+    except (requests.Timeout, requests.ConnectionError) as exc:
+        raise TransientDeliveryError(f"Slack webhook unreachable ({type(exc).__name__})") from None
+    except requests.RequestException as exc:  # invalid URL or request: retrying cannot help
+        raise DeliveryError(f"Slack webhook request invalid ({type(exc).__name__})") from None
     if resp.status_code >= 300:
-        raise DeliveryError(f"Slack webhook returned HTTP {resp.status_code}: {redact(resp.text[:200], (url,))}")
+        error = f"Slack webhook returned HTTP {resp.status_code}: {redact(resp.text[:200], (url,))}"
+        if resp.status_code == 429 or resp.status_code >= 500:
+            raise TransientDeliveryError(error, retry_after=_retry_after(resp))
+        raise DeliveryError(error)
 
 
 def send_email(settings: Settings, subject: str, text: str) -> None:
@@ -170,7 +186,20 @@ def send_email(settings: Settings, subject: str, text: str) -> None:
                 smtp.login(settings.smtp_user, settings.smtp_password)
             smtp.send_message(msg)
     except (OSError, smtplib.SMTPException) as exc:
-        raise DeliveryError(f"email failed ({type(exc).__name__}: {redact(str(exc), settings.secrets)})") from None
+        error = f"email failed ({type(exc).__name__}: {redact(str(exc), settings.secrets)})"
+        if _smtp_transient(exc):
+            raise TransientDeliveryError(error) from None
+        raise DeliveryError(error) from None
+
+
+def _smtp_transient(exc: BaseException) -> bool:
+    """Connection refused, dropped or timed out, or a 4xx reply; not authentication or a 5xx reply (REQ-016)."""
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return False
+    if isinstance(exc, smtplib.SMTPServerDisconnected | smtplib.SMTPConnectError | TimeoutError | ConnectionError):
+        return True
+    code = getattr(exc, "smtp_code", None)
+    return isinstance(code, int) and 400 <= code < 500
 
 
 def _sent_keys(path: Path) -> set[str]:
@@ -203,6 +232,7 @@ def notify(
     runs_dir: Path = RUNS_DIR,
     force: bool = False,
     owners: Owners | None = None,
+    policy: RetryPolicy | None = None,
 ) -> dict[str, Any]:
     """Send (or, with no channel configured, write) the month's report notification; returns the summary."""
     report_path = out_dir / f"report_{month}.json"
@@ -211,28 +241,33 @@ def notify(
     configured = channels(settings)
     results: list[dict[str, Any]] = []
     if configured:
+        policy = policy or load_retry_policy()
         log_path = runs_dir / SENT_LOG_NAME
         sent = _sent_keys(log_path)
         for channel in configured:
             key = dedupe_key(message, channel)
             if key in sent and not force:
                 log.info("%s: this report was already sent for %s; skipped (use --force-send)", channel, month)
-                results.append({"channel": channel, "result": "skipped_already_sent", "error": None})
+                results.append({"channel": channel, "result": "skipped_already_sent", "error": None, "attempts": 0})
                 continue
-            try:
+
+            def send(channel: str = channel) -> None:
                 if channel == "slack":
                     post_slack(settings.slack_webhook_url or "", message.text)
                 else:
                     send_email(settings, message.subject, message.text)
+
+            try:
+                attempts = deliver(send, policy, f"{channel} delivery for {month}")
             except DeliveryError as exc:
                 error = redact(str(exc), settings.secrets)
                 log.error("%s delivery for %s failed: %s", channel, month, error)
-                results.append({"channel": channel, "result": "failed", "error": error})
+                results.append({"channel": channel, "result": "failed", "error": error, "attempts": exc.attempts})
                 continue
             runs_dir.mkdir(parents=True, exist_ok=True)
             with log_path.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(_record(message, channel, key)) + "\n")
-            results.append({"channel": channel, "result": "sent", "error": None})
+            results.append({"channel": channel, "result": "sent", "error": None, "attempts": attempts})
     summary = stamp(
         "notify_summary",
         {
@@ -247,13 +282,13 @@ def notify(
     if not configured:
         out_dir.mkdir(parents=True, exist_ok=True)
         outbox = out_dir / f"outbox_{month}.json"
-        outbox.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+        write_files_atomic({outbox: json.dumps(summary, indent=2) + "\n"})
         log.info("no Slack webhook or SMTP host configured: dry run, message written to %s only", outbox.name)
     return summary
 
 
-def send_alert(settings: Settings, title: str, details: str) -> list[str]:
-    """Alert the operators; never raises, so a failed alert cannot hide the original problem."""
+def send_alert(settings: Settings, title: str, details: str, policy: RetryPolicy | None = None) -> list[str]:
+    """Alert the operators, retrying transient errors; never raises, so a failed alert cannot hide the problem."""
     text = redact(f"VarianceLens alert: {title}\n{details}", settings.secrets)
     log.error("ALERT %s", text.replace("\n", " | "))
     if os.environ.get("GITHUB_ACTIONS") == "true":
@@ -261,9 +296,15 @@ def send_alert(settings: Settings, title: str, details: str) -> list[str]:
     url = settings.alert_slack_webhook_url or settings.slack_webhook_url
     if not url:
         return []
+    if policy is None:
+        try:
+            policy = load_retry_policy()
+        except (OSError, ValueError) as exc:  # a broken policy must not silence the alert: send it once
+            log.error("retry policy unusable (%s); sending the alert once without retries", exc)
+            policy = RetryPolicy("single-attempt", max_attempts=1, base_delay_seconds=0, max_delay_seconds=0)
     try:
-        post_slack(url, text)
-    except DeliveryError as exc:
+        deliver(lambda: post_slack(url, text), policy, "alert delivery to Slack")
+    except Exception as exc:  # an alert must never raise
         log.error("alert delivery to Slack failed: %s", redact(str(exc), settings.secrets))
         return []
     return ["slack"]

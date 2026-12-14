@@ -47,6 +47,8 @@ SCHEMAS_DIR = ROOT / "schemas" / "variancelens"
 # Notifications (REQ-013): budget owner per department; delivered messages are logged to skip repeats.
 OWNERS_FILE = ROOT / "config" / "owners.yaml"
 SENT_LOG_NAME = "notifications.jsonl"
+# Retry policy for delivery steps (REQ-016).
+DELIVERY_FILE = ROOT / "config" / "delivery.yaml"
 # Deterministic local writers: no network, no key, no cost (CI, demos, failure drills).
 OFFLINE_MODELS = ("offline", "offline-flaky", "offline-faulty")
 

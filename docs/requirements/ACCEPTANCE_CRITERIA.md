@@ -331,7 +331,52 @@ Scope:
 
 * **AC-REQ-014** Workflow Automation: TODO.
 * **AC-REQ-015** Workflow Monitoring: TODO.
-* **AC-REQ-016** Error Handling & Recovery: TODO.
+
+### REQ-016 Error Handling and Recovery (written 2026-12-14)
+
+Scope: the `variancelens` commands. Already covered elsewhere:
+* exit codes and alerts (OPS-02, REQ-012 and REQ-013);
+* duplicate ingestion (REQ-005, check `duplicate_line_ids`);
+* duplicate notifications (REQ-013).
+
+Out of scope: resuming from a step (OPS-03, REQ-015) and the old
+`finops_reporter` pipeline.
+
+* **AC-REQ-016-1** The delivery retry policy is declared in
+  `config/delivery.yaml` (versioned): `max_attempts` 3,
+  `base_delay_seconds` 1, `max_delay_seconds` 30.
+  * **Transient errors are retried.** For Slack: a timeout, a connection
+    error, HTTP 429 or 5xx. For email: a refused or dropped connection, a
+    timeout, or a 4xx SMTP reply.
+  * **Delay:** exponential backoff (1 s, then 2 s). A `Retry-After` header is
+    honoured up to the cap.
+  * **Permanent errors are never retried:** any other HTTP 4xx, invalid
+    request settings, SMTP authentication failure or a 5xx SMTP reply.
+  * A policy with a missing key or an invalid value (`max_attempts` < 1, a
+    negative delay, a cap below the base) raises `ValueError` naming the key.
+* **AC-REQ-016-2** `notify` and the alerts of `report` use the policy and
+  report the attempts made per channel (`notify_summary` 1.1: `attempts`,
+  0 when skipped). Cases:
+  * Slack 503 then 200: sent after 2 attempts, recorded once.
+  * HTTP 400: failed after 1 attempt.
+  * Three timeouts: failed after 3 attempts, with waits of 1 s and 2 s,
+    exit 1.
+  * Recovery: once Slack is back, rerunning `notify` sends only the channel
+    that failed; email, already delivered, is skipped. Each channel ends with
+    exactly one record.
+  * A failed alert after its retries still never changes the exit code.
+* **AC-REQ-016-3** No half-written outputs. The report (`.md` and `.json`),
+  showback (`.md` and `.json`), outbox and run record are written to a
+  temporary file in the same folder and then moved into place. If writing
+  fails, the previous files stay byte-identical and no temporary file
+  remains. A rerun then writes the complete set.
+* **AC-REQ-016-4** Every command fails cleanly. On a warehouse without
+  tables, `variance`, `report`, `showback` and `ai-spend` exit 1 and write
+  no output file. Each logs one error line naming the month and `make
+  rebuild`, with no traceback. `report` also sends an alert naming the
+  month and runbook section 1. The exit codes 0 / 1 / 2 are unchanged.
+  `docs/runbook.md` describes how to recover a failed monthly run step by
+  step.
 * **AC-REQ-018** Looker Studio Integration: TODO.
 
 ### REQ-020 API and JSON Integration (written 2026-12-14)

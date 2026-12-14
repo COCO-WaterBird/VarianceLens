@@ -217,7 +217,7 @@ BigQuery SQL with sqlglot.
 
 ### Repository layout
 
-* `config/` - `allocation_rules.yaml`, `thresholds.yaml`, `focus_validator_overrides.yaml`; `variance_thresholds.yaml` and `owners.yaml` (budget owner per department, synthetic) for `variancelens`
+* `config/` - `allocation_rules.yaml`, `thresholds.yaml`, `focus_validator_overrides.yaml`; `variance_thresholds.yaml`, `owners.yaml` (budget owner per department, synthetic) and `delivery.yaml` (retry policy for notifications and alerts) for `variancelens`
 * `data/` - `budget.csv` (synthetic demo, committed); `raw/` (downloads, `focus_gcp/` extract) and `synthetic/*.parquet` (generated, ignored); `synthetic/known_anomalies.json`
 * `sql/raw/`, `sql/staging/`, `sql/marts/`, `sql/checks/` - all SQL, shared by both backends
 * `sql/variancelens/` - SQL of the `variancelens` package (templates use `{{ ds }}`, `{{ MONEY }}`, `{{ TIMESTAMP }}`, `col()`, `month_str()`, `money_str()`, `month_spine()` (one row per month, so a missing month is 0, not skipped), `{{ TOLERANCE }}` = `config.RECONCILIATION_TOLERANCE`; `analysis/` holds parameterised queries run by `variancelens.variance`, thresholds in `config/variance_thresholds.yaml`, cost metric from `VARIANCELENS_COST_METRIC`); every file must render and parse as BigQuery (`tests/unit/test_sql_bigquery.py`)

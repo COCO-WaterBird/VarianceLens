@@ -250,7 +250,7 @@ def test_dry_run_sends_nothing_and_writes_the_outbox_ac_req_013_3(
 
 def test_slack_gets_one_post_with_the_text_ac_req_013_3(out_dir: Path, tmp_path: Path, post: FakePost) -> None:
     summary = notify(SLACK, "2026-11", out_dir, tmp_path / "runs")
-    assert summary["channels"] == [{"channel": "slack", "result": "sent", "error": None}]
+    assert summary["channels"] == [{"channel": "slack", "result": "sent", "error": None, "attempts": 1}]
     assert post.calls == [{"url": HOOK, "json": {"text": summary["message"]["text"]}, "timeout": 20}]
     assert not (out_dir / "outbox_2026-11.json").exists()
 
@@ -263,7 +263,7 @@ def test_email_uses_starttls_and_logs_in_only_with_credentials_ac_req_013_3(
         smtp_host="smtp.example.com", email_to="finance@example.com", smtp_user="bot", smtp_password=password
     )
     summary = notify(settings, "2026-11", out_dir, tmp_path / "runs")
-    assert summary["channels"] == [{"channel": "email", "result": "sent", "error": None}]
+    assert summary["channels"] == [{"channel": "email", "result": "sent", "error": None, "attempts": 1}]
     (session,) = smtp.sessions
     assert (session["host"], session["port"], session["tls"], session["login"]) == (
         "smtp.example.com",
@@ -332,7 +332,7 @@ def test_same_report_is_not_sent_twice_ac_req_013_4(
     runs = tmp_path / "runs"
     notify(SLACK, "2026-11", out_dir, runs)
     again = notify(SLACK, "2026-11", out_dir, runs)
-    assert again["channels"] == [{"channel": "slack", "result": "skipped_already_sent", "error": None}]
+    assert again["channels"] == [{"channel": "slack", "result": "skipped_already_sent", "error": None, "attempts": 0}]
     assert len(post.calls) == 1
     forced = notify(SLACK, "2026-11", out_dir, runs, force=True)
     assert forced["channels"][0]["result"] == "sent" and len(post.calls) == 2

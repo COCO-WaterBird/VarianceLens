@@ -26,3 +26,13 @@ def no_real_notifications(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in NOTIFICATION_VARIABLES:
         monkeypatch.setenv(name, "")
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def retry_waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Delivery retries never sleep in tests; the waits they asked for are recorded here (REQ-016)."""
+    from variancelens.report import retry
+
+    waits: list[float] = []
+    monkeypatch.setattr(retry, "sleep", waits.append)
+    return waits

@@ -64,7 +64,7 @@ from .report.notify import ReportFileError, notify, redact, send_alert
 from .report.owners import OwnerError
 from .report.showback import write_showback
 from .schemas import stamp
-from .transform.models import build_models
+from .transform.models import build_models, require_tables
 from .transform.quality import CheckResult, blocking_failures, run_checks
 from .variance.ai_spend import ai_spend
 from .variance.analysis import ReconciliationError, find_variances, period_over_period, to_json
@@ -205,6 +205,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _variance(wh: Warehouse, month: str, metric: str, period_months: int | None) -> int:
     try:
+        require_tables(wh)
         blocking = blocking_failures(run_checks(wh))
         if blocking:
             log.error(
@@ -228,7 +229,11 @@ def _variance(wh: Warehouse, month: str, metric: str, period_months: int | None)
 
 
 def _blocked(wh: Warehouse) -> list[str]:
-    """Names of the blocking checks that failed (logged); empty when the report may go out."""
+    """Names of the blocking checks that failed (logged); empty when the report may go out.
+
+    Raises ``LookupError`` first when tables are missing: that is a rebuild, not a data-quality block.
+    """
+    require_tables(wh)
     names = [r.check_name for r in blocking_failures(run_checks(wh))]
     if names:
         log.error("blocking checks failed: %s; no report is produced (docs/runbook.md section 2)", ", ".join(names))

@@ -140,7 +140,7 @@ sums to `shared_allocated` per department, month and metric).
 
 JSON contracts (REQ-020): every document below, and the stdout of `rebuild`,
 `variance` and `evals`, starts with `schema` (its name) and `schema_version`
-(`MAJOR.MINOR`, currently `1.0`). Each is described by a JSON Schema (Draft
+(`MAJOR.MINOR`: `1.0`, except `notify_summary` `1.1`). Each is described by a JSON Schema (Draft
 2020-12) in `schemas/variancelens/<schema>.schema.json`; shared definitions
 (money, percentages, months, findings, facts) are in `common.schema.json`.
 
@@ -154,7 +154,7 @@ JSON contracts (REQ-020): every document below, and the stdout of `rebuild`,
 | `rebuild_summary` | `rebuild` stdout |
 | `evals_summary` | `evals` stdout |
 | `llm_usage_record` | each line of `llm_usage.jsonl` |
-| `notify_summary` | `notify` stdout and, on a dry run, `outbox_<month>.json` |
+| `notify_summary` | `notify` stdout and, on a dry run, `outbox_<month>.json`. 1.1 (REQ-016) adds the optional `attempts` per channel: delivery attempts made, 0 when skipped |
 | `notification` | each line of `notifications.jsonl` |
 
 Conventions:
@@ -192,6 +192,12 @@ Budget owners (`config/owners.yaml`, version 1, REQ-013): one entry per
 department of `config/allocation_rules.yaml` plus `Unallocated` and
 `Shared`, each with `name`, `slack` (`@handle` or `<@MEMBER_ID>`) and
 `email`. The committed values are synthetic (`example.com`).
+
+Delivery retry policy (`config/delivery.yaml`, version 1, REQ-016):
+`retry.max_attempts` (3), `retry.base_delay_seconds` (1; the wait doubles
+after each failed attempt), `retry.max_delay_seconds` (30; also caps a
+`Retry-After` header). Used by `notify` and by the alerts of `report`; only
+transient errors are retried (runbook section 13).
 
 Commentary shape (prompt `prompts/variancelens_commentary.md`): `headline`,
 `overview`, `items[]` (`finding_id`, `department`, `kind`, `title`,
