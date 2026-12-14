@@ -267,7 +267,68 @@ Learning`) and VarianceLens's own LLM calls (the usage log).
   nature of own LLM cost, and contains no account, resource, line, run or
   call IDs or tags.
 
-* **AC-REQ-013** Stakeholder Notifications: TODO.
+### REQ-013 Stakeholder Notifications (written 2026-12-14)
+
+Scope:
+* In scope:
+  * the monthly report's notification to Slack and email, with an owner per
+    finding (RPT-02);
+  * a dry run when nothing is configured;
+  * no repeat sends across runs (G-16);
+  * delivery of the `report` command's alerts.
+* Out of scope:
+  * retries on transient errors (G-15, REQ-016);
+  * the approval gate (RPT-03, G-19, P2);
+  * tickets and direct messages (RPT-05);
+  * showback and AI-spend notifications.
+
+* **AC-REQ-013-1** `config/owners.yaml` (versioned) maps every department in
+  `config/allocation_rules.yaml`, plus the unallocated label and the shared
+  pool, to an owner with a name, a Slack handle and an email address.
+  Values are synthetic (`example.com`).
+  * A missing department, an unknown department or a malformed address raises
+    `OwnerError`, which names the entry.
+  * Every finding in a notification names the owner of its department.
+* **AC-REQ-013-2** `python -m variancelens notify --month YYYY-MM` reads
+  `outputs/variancelens/report_<month>.json`. It refuses a file whose
+  `schema` is not `report` or whose major version is not 1. The message
+  names:
+  * the month, cost metric and currency;
+  * the total and the budget variance;
+  * each finding with its owner;
+  * the report status;
+  * the report file name, never a local path.
+
+  Every figure in the message equals a figure in the report's facts (checked
+  with the verifier's figure extraction). The AI headline appears only when
+  the report is `verified`. A `fallback` report is sent as data only and
+  says so. The message contains no account, resource or line ID and no tag.
+* **AC-REQ-013-3** With no Slack webhook and no SMTP host configured,
+  nothing leaves the machine. The command writes what it would send to
+  `outputs/variancelens/outbox_<month>.json` (byte-identical on rerun) and
+  exits 0.
+  * With a webhook, it posts `{"text": ...}` once.
+  * With SMTP, it sends one email over STARTTLS, logging in only when both
+    user and password are set.
+  * If one channel fails, the other is still tried, the command exits 1 and
+    only the delivered channel is recorded.
+  * No error message, log line or output file contains the webhook URL or
+    the SMTP password, and the settings' repr hides them.
+* **AC-REQ-013-4** Each delivered message is appended to
+  `runs/variancelens/notifications.jsonl`, keyed by month, kind, channel,
+  report status and the SHA-256 of the facts.
+  * Running `notify` again for the same report sends nothing and reports the
+    skip (exit 0); `--force-send` sends again.
+  * A report whose status or facts changed is sent.
+  * A dry run records nothing, so a later configured run still sends.
+* **AC-REQ-013-5** The alerts of a `report` run (fallback, token or cost cap,
+  blocked checks, error) go to the alert webhook (`ALERT_SLACK_WEBHOOK_URL`,
+  else `SLACK_WEBHOOK_URL`).
+  * In GitHub Actions they are also printed as `::error::` annotations.
+  * A failed alert delivery is logged without secrets and never changes the
+    run's exit code.
+  * With nothing configured, the alert is only logged.
+
 * **AC-REQ-014** Workflow Automation: TODO.
 * **AC-REQ-015** Workflow Monitoring: TODO.
 * **AC-REQ-016** Error Handling & Recovery: TODO.

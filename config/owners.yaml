@@ -1,0 +1,27 @@
+# Budget owner of each department (REQ-013, RPT-02): named on every finding
+# in a notification. One entry for every department in allocation_rules.yaml,
+# plus the unallocated label and the shared pool.
+#
+# All values are synthetic placeholders (example.com is reserved for
+# documentation). Replace them with real owners only in a private copy.
+# A Slack handle is shown as text; use the <@MEMBER_ID> form to mention
+# someone through an incoming webhook.
+#
+# Bump `version` whenever an owner changes.
+version: 1
+
+owners:
+  AI: {name: AI budget owner, slack: "@ai-budget-owner", email: ai-budget-owner@example.com}
+  Architecture: {name: Architecture budget owner, slack: "@architecture-budget-owner", email: architecture-budget-owner@example.com}
+  Data: {name: Data budget owner, slack: "@data-budget-owner", email: data-budget-owner@example.com}
+  Design: {name: Design budget owner, slack: "@design-budget-owner", email: design-budget-owner@example.com}
+  Engineering: {name: Engineering budget owner, slack: "@engineering-budget-owner", email: engineering-budget-owner@example.com}
+  Finance: {name: Finance budget owner, slack: "@finance-budget-owner", email: finance-budget-owner@example.com}
+  IT: {name: IT budget owner, slack: "@it-budget-owner", email: it-budget-owner@example.com}
+  Marketing: {name: Marketing budget owner, slack: "@marketing-budget-owner", email: marketing-budget-owner@example.com}
+  Procurement: {name: Procurement budget owner, slack: "@procurement-budget-owner", email: procurement-budget-owner@example.com}
+  SRE: {name: SRE budget owner, slack: "@sre-budget-owner", email: sre-budget-owner@example.com}
+  # No rule matched: the FinOps team finds the real owner.
+  Unallocated: {name: FinOps team, slack: "@finops-team", email: finops-team@example.com}
+  # The shared pool before it is spread (only when no department can receive it).
+  Shared: {name: FinOps team, slack: "@finops-team", email: finops-team@example.com}

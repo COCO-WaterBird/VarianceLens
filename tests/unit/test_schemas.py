@@ -27,6 +27,11 @@ from variancelens.transform.models import build_models
 from variancelens.variance.analysis import find_variances
 from variancelens.warehouse import DuckDBWarehouse
 
+# Same list as tests/unit/conftest.py (the autouse guard there is function-scoped).
+NOTIFICATION_VARIABLES = (
+    "SLACK_WEBHOOK_URL", "ALERT_SLACK_WEBHOOK_URL", "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "EMAIL_FROM", "EMAIL_TO",
+)  # fmt: skip
+
 # Each schema file's version and SHA-256. A change to a file fails this table on purpose: bump the
 # document's schema_version (minor for a new optional field, major for a removed, renamed or retyped
 # one), record the new hash, and update docs/data_dictionary.md. A change to common.schema.json changes
@@ -41,6 +46,8 @@ FINGERPRINTS = {
     "rebuild_summary": ("1.0", "13d352ef97e067af3ffb9e7ade94cc62c7394fb44e7937c7db0b79e9c35758a3"),
     "evals_summary": ("1.0", "bed1096f94283800eab9410b28a20ed0c0464fb1e13a49855694d438d63c3065"),
     "llm_usage_record": ("1.0", "f1667add0062d56cb19d72ec656403e891599dca6b1eefa6478c568686bb3444"),
+    "notify_summary": ("1.0", "8a2b47985197af496b604df79cf11f2a8323d5b23060f65f2f14d6db7c63f69f"),
+    "notification": ("1.0", "e99b0afbdefd32a0589d88a45f7496e548050270818774b990ff96ae5bdc7bdd"),
 }
 
 
@@ -61,6 +68,8 @@ def outputs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         mp.setenv("VARIANCELENS_DUCKDB_PATH", str(tmp / "local.duckdb"))
         mp.setenv("VARIANCELENS_COST_METRIC", "EffectiveCost")
         mp.setenv("LLM_MODEL", "offline")  # never a real model, whatever .env says
+        for name in NOTIFICATION_VARIABLES:  # module scope runs before the autouse guard: blank them here too
+            mp.setenv(name, "")
         runs, out = tmp / "runs", tmp / "out"
 
         def cli(label: str, argv: list[str]) -> None:
@@ -79,6 +88,7 @@ def outputs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         cli("run_fallback", ["report", *report_args, "--model", "offline-faulty"])
         docs["report_fallback"] = json.loads((out / "report_2026-11.json").read_text(encoding="utf-8"))
         docs["run_file"] = json.loads((runs / f"run_{docs['run_fallback']['run_id']}.json").read_text(encoding="utf-8"))
+        cli("notify_dry_run", ["notify", "--month", "2026-11", "--out-dir", str(out), "--runs-dir", str(runs)])
         assert run(["showback", "--month", "2026-11", "--out-dir", str(out)])[0] == pipeline.EXIT_OK
         docs["showback"] = json.loads((out / "showback_2026-11.json").read_text(encoding="utf-8"))
         usage_log = runs / "llm_usage.jsonl"
@@ -107,6 +117,7 @@ SCHEMA_OF = {
     "ai_spend": "ai_spend",
     "ai_spend_none": "ai_spend",
     "evals": "evals_summary",
+    "notify_dry_run": "notify_summary",
 }
 
 

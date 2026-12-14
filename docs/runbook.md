@@ -12,6 +12,7 @@ pipeline flag) and the log lines are copied from those runs.
 | `ALERT ...` log line | job log; `outputs/alerts.log` |
 | Slack message starting with :rotating_light: | `ALERT_SLACK_WEBHOOK_URL` channel |
 | `::error::` annotation | GitHub Actions run summary |
+| Slack message starting with "VarianceLens alert:" (`variancelens`) | `ALERT_SLACK_WEBHOOK_URL`, else `SLACK_WEBHOOK_URL` channel (section 13) |
 | Report subject ends in "(data only)" | the report itself: AI commentary was withheld |
 
 Every run also writes `runs/run_<run_id>.json` (checks, status, token use) and
@@ -373,6 +374,44 @@ model is called and no file is written; rerunning is safe.
 | `own_llm_usage.available: false`, `no LLM usage log` | no report has run with this log path | run `report` first, or pass `--usage-log` |
 | `own_llm_usage.available: false`, `no LLM calls logged in <month>` | calls are counted by the UTC date of the call, not the billing month reported on (a November report run on 3 December is a December call) | not an error. `ai-spend` needs a billing month in the data, so a month with calls but no bill cannot be queried yet (known gap) |
 | own LLM cost differs from the provider invoice | `cost_usd` is LiteLLM's price-map estimate at call time, not billed cost | use the provider invoice for accounting; the estimate is for trend and per-run caps |
+
+## 13. `variancelens`: notifications and alerts
+
+`uv run python -m variancelens notify --month 2026-11 [--force-send]` reads
+`outputs/variancelens/report_<month>.json` and sends one message to each
+configured channel. The figures come from the report's facts, each finding
+names its budget owner from `config/owners.yaml`, and the AI headline is
+included only when the report is verified.
+
+* **Slack:** `SLACK_WEBHOOK_URL`.
+* **Email:** `SMTP_HOST` and `EMAIL_TO`, over STARTTLS; `SMTP_USER` and
+  `SMTP_PASSWORD` are used only if both are set.
+* **Nothing configured:** a dry run. Nothing is sent, and the message is
+  written to `outputs/variancelens/outbox_<month>.json`.
+
+Each delivered message is logged in `runs/variancelens/notifications.jsonl`.
+The same report (month, channel, status and facts) is not sent again, so
+rerunning is safe. `report` sends its own alerts to `ALERT_SLACK_WEBHOOK_URL`
+(else `SLACK_WEBHOOK_URL`): blocked checks, errors, and a data-only fallback.
+A failed alert is only logged and does not change the exit code.
+
+These variables have the same names as for `finops_reporter`, so one `.env`
+configures both. Webhook URLs and the SMTP password never appear in logs,
+outputs or error messages; they show as `[redacted]`.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| exit 0, `mode: "dry_run"`, `outbox_<month>.json` written | no webhook and no SMTP host or recipient configured | expected locally. To deliver, set the variables in `.env` or as GitHub secrets |
+| exit 1, `no report file report_<month>.json` | `report` has not run for that month in this `--out-dir` | run `report --month` first |
+| exit 1, `this version reads 'report' 1.x` | the report file has another schema or major version | regenerate it with this version's `report` command |
+| exit 1, `OwnerError: owners.yaml: no owner for X` | a department was added to `allocation_rules.yaml` without an owner, or an owner entry is malformed | add or fix the entry in `config/owners.yaml` and bump its `version` |
+| exit 1, `"result": "failed"`, `Slack webhook returned HTTP 403/404` | webhook revoked or wrong | create a new incoming webhook and update the secret. Then rerun: channels already delivered are skipped |
+| exit 1, `Slack webhook unreachable (ConnectionError/Timeout)` | network or Slack outage; there is no retry yet (REQ-016) | rerun later; only the failed channel is sent |
+| exit 1, `email failed (SMTPAuthenticationError ...)` | wrong SMTP user or password, or the provider needs an app password | fix the secret and rerun |
+| exit 0, `"result": "skipped_already_sent"` | this report was already delivered on that channel | intended. Use `--force-send` to send it again on purpose |
+| a stakeholder got the same month twice | the report changed between sends (status, for example fallback then verified, or figures after a rebuild) | intended: a changed report is a new message. Check `report_status` and `facts_sha256` in `notifications.jsonl` |
+| "VarianceLens alert: ... report blocked" | a blocking check failed or the total did not reconcile | section 2 |
+| "VarianceLens alert: ... report sent as data only" | the AI commentary failed verification, a cap was reached or the call failed | section 10; the data-only report is still correct |
 
 ## Escalation
 

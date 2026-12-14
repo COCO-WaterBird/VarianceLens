@@ -6,9 +6,9 @@ that does not reconcile), the model writes words, ``verify`` checks them, and
 the report is written either with the verified commentary or as data only.
 
 LLM problems degrade, they do not crash: failed verification, a cap refusal
-or a failed call give the data-only report plus an alert. Alerts are logged
-at ERROR level and recorded in the run file; delivering them to Slack or
-email is REQ-013 and not built yet.
+or a failed call give the data-only report plus an alert. Alerts are recorded
+in the run file; the ``report`` command logs and delivers them
+(``report.notify.send_alert``, REQ-013).
 """
 
 from __future__ import annotations
@@ -88,8 +88,6 @@ def build_report(
     alerts = []
     if outcome.status != "verified":
         alerts.append(f"VarianceLens {month}: {outcome.reason}. See docs/runbook.md section 10.")
-    for message in alerts:
-        log.error("ALERT %s", message)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     markdown_path = out_dir / f"report_{month}.md"

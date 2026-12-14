@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:variancelens:schema:notification",
+  "title": "Delivered notification (one line of runs/variancelens/notifications.jsonl)",
+  "description": "Appended once per message a channel accepted. dedupe_key = SHA-256 of kind, month, channel, report status and facts hash: a report already delivered on a channel is not sent there again unless forced. Holds hashes of the text, not the text.",
+  "type": "object",
+  "required": [
+    "schema",
+    "schema_version",
+    "sent_at",
+    "kind",
+    "report_month",
+    "channel",
+    "report_status",
+    "facts_sha256",
+    "dedupe_key",
+    "subject",
+    "text_sha256"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "notification" },
+    "schema_version": { "const": "1.0" },
+    "sent_at": { "description": "ISO 8601 with UTC offset.", "type": "string", "format": "date-time" },
+    "kind": { "const": "report" },
+    "report_month": { "$ref": "urn:variancelens:schema:common#/$defs/month" },
+    "channel": { "enum": ["slack", "email"] },
+    "report_status": { "enum": ["verified", "fallback"] },
+    "facts_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "dedupe_key": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "subject": { "type": "string" },
+    "text_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

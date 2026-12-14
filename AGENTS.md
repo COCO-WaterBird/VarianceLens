@@ -139,6 +139,7 @@ uv run python -m variancelens variance --month 2026-11     # variancelens: varia
 uv run python -m variancelens report --month 2026-11 --model offline-faulty   # variancelens: report with verified AI commentary, or data only + alert (offline | offline-flaky | offline-faulty | LiteLLM name)
 uv run python -m variancelens showback --month 2026-11     # variancelens: department showback (direct / shared / total per metric, shared breakdown); exit 2 if a check or a total fails
 uv run python -m variancelens ai-spend --month 2026-11     # variancelens: AI services in the bill + own LLM usage (estimated USD), JSON on stdout (--metric, --usage-log); exit 2 if a check fails
+uv run python -m variancelens notify --month 2026-11       # variancelens: report notification to Slack / email with an owner per finding; dry run (outbox_<month>.json) when none configured; skips a report already sent (--force-send); exit 1 if a channel fails
 make demo                                                  # variancelens: rebuild + report + showback for 2026-11 (LLM_MODEL, offline by default)
 make evals                                                 # variancelens: score LLM_MODEL on every case in evals/cases/ (exit 1 if one fails)
 ```
@@ -216,7 +217,7 @@ BigQuery SQL with sqlglot.
 
 ### Repository layout
 
-* `config/` - `allocation_rules.yaml`, `thresholds.yaml`, `focus_validator_overrides.yaml`
+* `config/` - `allocation_rules.yaml`, `thresholds.yaml`, `focus_validator_overrides.yaml`; `variance_thresholds.yaml` and `owners.yaml` (budget owner per department, synthetic) for `variancelens`
 * `data/` - `budget.csv` (synthetic demo, committed); `raw/` (downloads, `focus_gcp/` extract) and `synthetic/*.parquet` (generated, ignored); `synthetic/known_anomalies.json`
 * `sql/raw/`, `sql/staging/`, `sql/marts/`, `sql/checks/` - all SQL, shared by both backends
 * `sql/variancelens/` - SQL of the `variancelens` package (templates use `{{ ds }}`, `{{ MONEY }}`, `{{ TIMESTAMP }}`, `col()`, `month_str()`, `money_str()`, `month_spine()` (one row per month, so a missing month is 0, not skipped), `{{ TOLERANCE }}` = `config.RECONCILIATION_TOLERANCE`; `analysis/` holds parameterised queries run by `variancelens.variance`, thresholds in `config/variance_thresholds.yaml`, cost metric from `VARIANCELENS_COST_METRIC`); every file must render and parse as BigQuery (`tests/unit/test_sql_bigquery.py`)
@@ -423,7 +424,7 @@ These hold for every change. A change that breaks one MUST NOT be merged.
 
 * Every billing line is allocated to exactly one department; allocated total equals source total to the cent (`sql/checks/05_allocation_reconciles.sql`).
 * Any change to `config/allocation_rules.yaml` bumps its top-level `version`.
-* New departments go in the `departments` list and need budget rows in `data/budget.csv` (via `scripts/synthesize_history.py`, not hand edits).
+* New departments go in the `departments` list and need budget rows in `data/budget.csv` (via `scripts/synthesize_history.py`, not hand edits) and an owner in `config/owners.yaml` (bump its `version`; `notify` refuses a department without one).
 
 ### SQL
 
