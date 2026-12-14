@@ -223,6 +223,7 @@ def table_fingerprint(wh: DuckDBWarehouse) -> dict[str, tuple]:
             "mart_budget_variance": "total_cost",
             "mart_variance_drivers": "cost",
             "mart_shared_breakdown": "shared_amount",
+            "mart_daily_anomalies": "cost",
         }.get(name)
         if amount:
             return (

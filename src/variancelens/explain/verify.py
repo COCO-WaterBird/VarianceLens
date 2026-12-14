@@ -35,7 +35,7 @@ log = logging.getLogger(__name__)
 
 TOLERANCE = Decimal("0.005")  # relative
 PCT_POINTS = Decimal("0.05")  # a percentage may be rounded to 0.1 points
-EXPLAINED_KINDS = ("over_budget", "under_budget", "mom_swing")
+EXPLAINED_KINDS = ("over_budget", "under_budget", "mom_swing", "daily_spike")
 UNEXPLAINED_WORDS = ("confirm", "budget owner")
 
 _MONTHS = (

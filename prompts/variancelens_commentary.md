@@ -1,6 +1,6 @@
 ---
 name: variancelens_commentary
-version: "1.0.0"
+version: "1.1.0"
 description: Monthly cloud cost variance commentary for finance leadership (variancelens package, REQ-012).
 output: json
 ---
@@ -40,7 +40,11 @@ Hard rules. Code checks the output and rejects it if any rule is broken:
    they are not this month's variance. Mention them in `data_caveats` if any.
 10. If `FACTS.data_source.synthetic` is true, say once in `data_caveats` that
    the figures are synthetic sample data.
-11. Respond with a single JSON object and nothing else.
+11. A finding of kind `daily_spike` is one day's cost (`day_cost`) far above
+   the department's average day (`baseline_mean`) over the previous
+   `baseline_days` calendar days; `excess_cost` is the difference. Name its
+   `date`. It has no drivers, so rule 5 applies.
+12. Respond with a single JSON object and nothing else.
 
 ## user
 FACTS (computed in SQL; the single source of truth):

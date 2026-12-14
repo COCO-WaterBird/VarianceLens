@@ -101,6 +101,7 @@ def test_findings_are_numbered_and_source_named(facts: dict) -> None:
     assert [(f["id"], f["kind"], f["department"]) for f in facts["findings"]] == [
         ("F1", "unallocated", "Unallocated"),
         ("F2", "over_budget", "Marketing"),
+        ("F3", "daily_spike", "SRE"),
     ]
     assert facts["data_source"] == {"name": "data/sample", "synthetic": True}
 
@@ -314,7 +315,7 @@ def test_figures_ignore_dates_ids_years_and_small_counts() -> None:
 
 def test_prompt_loads_with_version() -> None:
     prompt = load_prompt()
-    assert (prompt.name, prompt.version) == ("variancelens_commentary", "1.0.0")
+    assert (prompt.name, prompt.version) == ("variancelens_commentary", "1.1.0")
     assert HYPOTHESIS_STATUS in prompt.system and HYPOTHESIS_STATUS in prompt.user_template
 
 

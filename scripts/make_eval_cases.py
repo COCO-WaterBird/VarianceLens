@@ -50,7 +50,8 @@ def build_cases(sample_dir: Path = SAMPLE_DIR) -> list[dict[str, Any]]:
         return [
             case(
                 "sample-2026-11-effective",
-                "Default thresholds, EffectiveCost: the injected Marketing overrun and the unallocated share.",
+                "Default thresholds, EffectiveCost: the injected Marketing overrun, the injected SRE daily spike and "
+                "the unallocated share.",
                 november,
             ),
             case(

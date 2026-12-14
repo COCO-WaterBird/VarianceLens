@@ -9,7 +9,7 @@
 # a month across five departments), so the amounts are lower than in
 # config/thresholds.yaml, which the older finops_reporter package uses for its
 # larger synthetic demo. Bump `version` on every change.
-version: 1
+version: 2
 
 budget_variance:
   over_budget:            # actual above budget (unfavourable)
@@ -25,6 +25,21 @@ month_over_month:         # a big swing against the previous month, even inside 
 
 unallocated:              # tagging hygiene: share of the month's total cost
   max_pct_of_total: 5.0
+
+# Single-day spikes (REQ-010). A department-day is compared with the
+# `baseline_days` calendar days before it (days without cost count as 0, so a
+# gap never stretches the window back to older data). Flagged only when ALL
+# hold: at least `min_baseline_days` of those days are in the data, the day is
+# `min_amount` or more above the baseline mean, and its z-score (excess /
+# baseline standard deviation) is `min_z_score` or more; a flat baseline
+# (standard deviation 0) counts as an infinite z-score. Only usage-based lines
+# that cover at most one day are used: monthly fees, purchases, tax, credits and
+# corrections for earlier periods are not daily spend.
+daily_anomaly:
+  baseline_days: 28
+  min_baseline_days: 7
+  min_z_score: 4.0
+  min_amount: 40
 
 # How many service-level drivers to report per flagged department.
 drivers_per_department: 3

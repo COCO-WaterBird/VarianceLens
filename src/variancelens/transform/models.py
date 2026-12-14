@@ -17,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..variance.analysis import anomaly_context
 from ..warehouse import Warehouse
 from .allocate import allocation_context
 from .staging import staging_context
@@ -64,6 +65,12 @@ MODELS: tuple[Model, ...] = (
         allocation_context,
     ),
     Model("mart_variance_drivers", "variancelens/marts/mart_variance_drivers.sql", ("mart_cost_allocated",)),
+    Model(
+        "mart_daily_anomalies",
+        "variancelens/marts/mart_daily_anomalies.sql",
+        ("mart_cost_allocated",),
+        anomaly_context,
+    ),
     # Last: it totals every layer above (REQ-006); later layers are added to it.
     Model(
         "mart_reconciliation",
