@@ -140,7 +140,7 @@ sums to `shared_allocated` per department, month and metric).
 
 JSON contracts (REQ-020): every document below, and the stdout of `rebuild`,
 `variance` and `evals`, starts with `schema` (its name) and `schema_version`
-(`MAJOR.MINOR`, currently `1.0`). Each is described by a JSON Schema (Draft
+(`MAJOR.MINOR`: `1.0`, except `notify_summary` `1.1`). Each is described by a JSON Schema (Draft
 2020-12) in `schemas/variancelens/<schema>.schema.json`; shared definitions
 (money, percentages, months, findings, facts) are in `common.schema.json`.
 
@@ -154,6 +154,8 @@ JSON contracts (REQ-020): every document below, and the stdout of `rebuild`,
 | `rebuild_summary` | `rebuild` stdout |
 | `evals_summary` | `evals` stdout |
 | `llm_usage_record` | each line of `llm_usage.jsonl` |
+| `notify_summary` | `notify` stdout and, on a dry run, `outbox_<month>.json`. 1.1 (REQ-016) adds the optional `attempts` per channel: delivery attempts made, 0 when skipped |
+| `notification` | each line of `notifications.jsonl` |
 
 Conventions:
 
@@ -183,6 +185,19 @@ file's version and SHA-256, so an unversioned change fails CI.
 | `ai-spend` output (stdout, JSON; not written to a file) | command run | `report` (`ai_spend`), `report_month`, `cost_metric`, `currency`, `data_source`; `cloud_ai`: `available`, `reason`, `lines`, `total_cost`, `share_of_month_pct` (of the month's total in the same metric), `prior_month`, `prior_month_cost`, `change_amount` (both `null` when the prior month has no billing data; see `month_over_month`), `services[]` (`provider`, `service`, `lines`, `cost`, `prior_cost`, `change_amount`, `change_pct`, `tokens` {`available`, `reason`, `token_quantity`, `cost_per_million_tokens`}: only when every line of the service is in tokens), `departments[]` (`department`, `lines`, `cost`); `own_llm_usage`: `available`, `reason`, `note` (estimated, not billed), `calls`, `total_tokens`, `cost_usd` (6 decimals), `models[]` (`model`, `prompt_name`, `prompt_version`, `calls`, `ok_calls`, `error_calls`, `refused_calls`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `cost_usd`). The two parts are never added together; no IDs |
 | `runs/variancelens/run_<id>.json` | run | `status`, `attempts`, file paths, `tokens_used`, `cost_usd`, `alerts`, `verification` |
 | `runs/variancelens/llm_usage.jsonl` | LLM call (appended) | `run_id`, `call_id`, `called_at` (UTC), `report_month`, `attempt`, `model`, `prompt_name`, `prompt_version`, `input_sha256`, `input_chars`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `cost_usd` (decimal string, from LiteLLM's price map; 0 for offline models), `latency_ms`, `status` (`ok`, `error`, `refused_budget`), `error`, `output_text` (first 20,000 characters) |
+| `outputs/variancelens/outbox_<month>.json` | dry run of `notify` | what would have been sent (REQ-013): `report_month`, `mode` (`dry_run`), `report_status`, `facts_sha256`, `message` (`kind`, `subject`, `text`: figures from the facts, owner per finding, AI headline only if verified, report file name), `channels` (empty). No timestamp, so a rerun is byte-identical |
+| `runs/variancelens/notifications.jsonl` | delivered message (appended) | `sent_at` (UTC), `kind` (`report`), `report_month`, `channel` (`slack`, `email`), `report_status`, `facts_sha256` (SHA-256 of the report's facts, sorted keys), `dedupe_key` (SHA-256 of kind, month, channel, status and facts hash; a key already present is not sent again unless `--force-send`), `subject`, `text_sha256`. Holds no message text and no secret |
+
+Budget owners (`config/owners.yaml`, version 1, REQ-013): one entry per
+department of `config/allocation_rules.yaml` plus `Unallocated` and
+`Shared`, each with `name`, `slack` (`@handle` or `<@MEMBER_ID>`) and
+`email`. The committed values are synthetic (`example.com`).
+
+Delivery retry policy (`config/delivery.yaml`, version 1, REQ-016):
+`retry.max_attempts` (3), `retry.base_delay_seconds` (1; the wait doubles
+after each failed attempt), `retry.max_delay_seconds` (30; also caps a
+`Retry-After` header). Used by `notify` and by the alerts of `report`; only
+transient errors are retried (runbook section 13).
 
 Commentary shape (prompt `prompts/variancelens_commentary.md`): `headline`,
 `overview`, `items[]` (`finding_id`, `department`, `kind`, `title`,

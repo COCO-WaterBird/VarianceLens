@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:variancelens:schema:notify_summary",
+  "title": "Notification summary (python -m variancelens notify; outputs/variancelens/outbox_<month>.json on a dry run)",
+  "description": "The message built from report_<month>.json and what happened on each configured channel. On a dry run (no channel configured) channels is empty and the same document is written to the outbox file, byte-identical on rerun. Never contains a webhook URL or password.",
+  "type": "object",
+  "required": ["schema", "schema_version", "report_month", "mode", "report_status", "facts_sha256", "message", "channels"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "notify_summary" },
+    "schema_version": { "const": "1.1" },
+    "report_month": { "$ref": "urn:variancelens:schema:common#/$defs/month" },
+    "mode": { "enum": ["dry_run", "delivery"] },
+    "report_status": { "enum": ["verified", "fallback"] },
+    "facts_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "message": {
+      "type": "object",
+      "required": ["kind", "subject", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "report" },
+        "subject": { "type": "string" },
+        "text": { "type": "string" }
+      }
+    },
+    "channels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["channel", "result", "error"],
+        "additionalProperties": false,
+        "properties": {
+          "channel": { "enum": ["slack", "email"] },
+          "result": { "enum": ["sent", "skipped_already_sent", "failed"] },
+          "error": { "type": ["string", "null"] },
+          "attempts": {
+            "description": "Delivery attempts made (1.1, REQ-016): 0 when skipped, up to retry.max_attempts in config/delivery.yaml.",
+            "$ref": "urn:variancelens:schema:common#/$defs/count"
+          }
+        }
+      }
+    }
+  },
+  "if": { "properties": { "mode": { "const": "dry_run" } } },
+  "then": { "properties": { "channels": { "maxItems": 0 } } },
+  "else": { "properties": { "channels": { "minItems": 1 } } }
+}

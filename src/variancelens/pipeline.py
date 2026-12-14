@@ -31,6 +31,13 @@ files are identical on every rerun with the same data.
 month's AI spend as JSON: AI services in the bill, and VarianceLens's own LLM
 calls, never added together.
 
+``python -m variancelens notify --month YYYY-MM [--force-send]`` (REQ-013)
+reads ``report_<month>.json`` and sends its notification (figures from the
+facts, an owner per finding) to Slack and email; with neither configured it
+writes ``outputs/variancelens/outbox_<month>.json`` instead. A report already
+delivered on a channel is not sent there again. ``report`` delivers its own
+alerts (blocked checks, errors, data-only fallback) to the alert webhook.
+
 ``python -m variancelens evals [--model]`` runs every case in ``evals/cases/``
 and prints the scores; exit 1 if any case fails.
 
@@ -53,9 +60,11 @@ from .explain.evals import run_evals
 from .ingest.llm_usage import load_llm_usage
 from .ingest.load import load_sample
 from .report.monthly import build_report
+from .report.notify import ReportFileError, notify, redact, send_alert
+from .report.owners import OwnerError
 from .report.showback import write_showback
 from .schemas import stamp
-from .transform.models import build_models
+from .transform.models import build_models, require_tables
 from .transform.quality import CheckResult, blocking_failures, run_checks
 from .variance.ai_spend import ai_spend
 from .variance.analysis import ReconciliationError, find_variances, period_over_period, to_json
@@ -138,6 +147,13 @@ def main(argv: list[str] | None = None) -> int:
     ai_cmd.add_argument("--month", required=True, help="billing month, YYYY-MM")
     ai_cmd.add_argument("--metric", choices=COST_METRICS, help="default: VARIANCELENS_COST_METRIC")
     ai_cmd.add_argument("--usage-log", type=Path, default=RUNS_DIR / "llm_usage.jsonl")
+    notify_cmd = sub.add_parser(
+        "notify", help="send the month's report notification to Slack and email (dry run when none is configured)"
+    )
+    notify_cmd.add_argument("--month", required=True, help="billing month, YYYY-MM")
+    notify_cmd.add_argument("--out-dir", type=Path, default=OUTPUTS_DIR, help="where report_<month>.json is")
+    notify_cmd.add_argument("--runs-dir", type=Path, default=RUNS_DIR, help="log of delivered notifications")
+    notify_cmd.add_argument("--force-send", action="store_true", help="send even if this report was already sent")
     evals_cmd = sub.add_parser("evals", help="score the commentary model on every case in evals/cases/")
     evals_cmd.add_argument("--model", help="default: LLM_MODEL")
     parser.add_argument("-v", "--verbose", action="store_true")
@@ -156,6 +172,8 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_ERROR
     if args.command == "evals":
         return _evals(args.model or settings.llm_model, settings)
+    if args.command == "notify":
+        return _notify(settings, args.month, args.out_dir, args.runs_dir, args.force_send)
     try:
         wh = connect(settings)
     except Exception as exc:
@@ -187,6 +205,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _variance(wh: Warehouse, month: str, metric: str, period_months: int | None) -> int:
     try:
+        require_tables(wh)
         blocking = blocking_failures(run_checks(wh))
         if blocking:
             log.error(
@@ -209,14 +228,16 @@ def _variance(wh: Warehouse, month: str, metric: str, period_months: int | None)
     return EXIT_OK
 
 
-def _blocked(wh: Warehouse) -> bool:
-    blocking = blocking_failures(run_checks(wh))
-    if blocking:
-        log.error(
-            "blocking checks failed: %s; no report is produced (docs/runbook.md section 2)",
-            ", ".join(r.check_name for r in blocking),
-        )
-    return bool(blocking)
+def _blocked(wh: Warehouse) -> list[str]:
+    """Names of the blocking checks that failed (logged); empty when the report may go out.
+
+    Raises ``LookupError`` first when tables are missing: that is a rebuild, not a data-quality block.
+    """
+    require_tables(wh)
+    names = [r.check_name for r in blocking_failures(run_checks(wh))]
+    if names:
+        log.error("blocking checks failed: %s; no report is produced (docs/runbook.md section 2)", ", ".join(names))
+    return names
 
 
 def _report(
@@ -229,17 +250,34 @@ def _report(
     runs_dir: Path,
 ) -> int:
     try:
-        if _blocked(wh):
+        blocking = _blocked(wh)
+        if blocking:
+            send_alert(
+                settings,
+                f"{month} report blocked",
+                f"Blocking checks failed: {', '.join(blocking)}. No report was produced. "
+                "See docs/runbook.md section 2.",
+            )
             return EXIT_DQ
         run = build_report(wh, month, settings, cost_metric=metric, model=model, out_dir=out_dir, runs_dir=runs_dir)
     except ReconciliationError as exc:
         log.error("%s; no report is produced", exc)
+        send_alert(
+            settings, f"{month} report blocked", f"{exc}. No report was produced. See docs/runbook.md section 2."
+        )
         return EXIT_DQ
     except Exception as exc:
         log.error("report for %s failed: %s (run `make rebuild` first if tables are missing)", month, exc)
+        send_alert(
+            settings,
+            f"{month} report failed",
+            f"{type(exc).__name__}: {exc}. Run `make rebuild` first if tables are missing (docs/runbook.md section 1).",
+        )
         return EXIT_ERROR
     finally:
         wh.close()
+    for alert in run.alerts:  # data-only fallback or LLM cap: the report went out without AI text
+        send_alert(settings, f"{month} report sent as data only", alert)
     print(json.dumps(run.as_dict(), indent=2))
     return EXIT_OK
 
@@ -273,6 +311,23 @@ def _ai_spend(wh: Warehouse, month: str, metric: str, usage_log: Path) -> int:
     finally:
         wh.close()
     print(to_json(stamp("ai_spend", facts)))
+    return EXIT_OK
+
+
+def _notify(settings: Settings, month: str, out_dir: Path, runs_dir: Path, force: bool) -> int:
+    try:
+        summary = notify(settings, month, out_dir, runs_dir, force=force)
+    except (ReportFileError, OwnerError) as exc:
+        log.error("notification for %s not sent: %s", month, exc)
+        return EXIT_ERROR
+    except Exception as exc:  # unexpected: never let a secret reach the log
+        log.error("notification for %s failed: %s", month, redact(f"{type(exc).__name__}: {exc}", settings.secrets))
+        return EXIT_ERROR
+    print(json.dumps(summary, indent=2))
+    failed = [c["channel"] for c in summary["channels"] if c["result"] == "failed"]
+    if failed:
+        log.error("notification for %s failed on %s (docs/runbook.md section 13)", month, ", ".join(failed))
+        return EXIT_ERROR
     return EXIT_OK
 
 

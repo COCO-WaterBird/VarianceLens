@@ -12,6 +12,7 @@ pipeline flag) and the log lines are copied from those runs.
 | `ALERT ...` log line | job log; `outputs/alerts.log` |
 | Slack message starting with :rotating_light: | `ALERT_SLACK_WEBHOOK_URL` channel |
 | `::error::` annotation | GitHub Actions run summary |
+| Slack message starting with "VarianceLens alert:" (`variancelens`) | `ALERT_SLACK_WEBHOOK_URL`, else `SLACK_WEBHOOK_URL` channel (section 13) |
 | Report subject ends in "(data only)" | the report itself: AI commentary was withheld |
 
 Every run also writes `runs/run_<run_id>.json` (checks, status, token use) and
@@ -373,6 +374,107 @@ model is called and no file is written; rerunning is safe.
 | `own_llm_usage.available: false`, `no LLM usage log` | no report has run with this log path | run `report` first, or pass `--usage-log` |
 | `own_llm_usage.available: false`, `no LLM calls logged in <month>` | calls are counted by the UTC date of the call, not the billing month reported on (a November report run on 3 December is a December call) | not an error. `ai-spend` needs a billing month in the data, so a month with calls but no bill cannot be queried yet (known gap) |
 | own LLM cost differs from the provider invoice | `cost_usd` is LiteLLM's price-map estimate at call time, not billed cost | use the provider invoice for accounting; the estimate is for trend and per-run caps |
+
+## 13. `variancelens`: notifications and alerts
+
+`uv run python -m variancelens notify --month 2026-11 [--force-send]` reads
+`outputs/variancelens/report_<month>.json` and sends one message to each
+configured channel. The figures come from the report's facts, each finding
+names its budget owner from `config/owners.yaml`, and the AI headline is
+included only when the report is verified.
+
+* **Slack:** `SLACK_WEBHOOK_URL`.
+* **Email:** `SMTP_HOST` and `EMAIL_TO`, over STARTTLS; `SMTP_USER` and
+  `SMTP_PASSWORD` are used only if both are set.
+* **Nothing configured:** a dry run. Nothing is sent, and the message is
+  written to `outputs/variancelens/outbox_<month>.json`.
+
+Each delivered message is logged in `runs/variancelens/notifications.jsonl`.
+The same report (month, channel, status and facts) is not sent again, so
+rerunning is safe. `report` sends its own alerts to `ALERT_SLACK_WEBHOOK_URL`
+(else `SLACK_WEBHOOK_URL`): blocked checks, errors, and a data-only fallback.
+A failed alert is only logged and does not change the exit code.
+
+Transient delivery errors are retried (REQ-016) with the policy in
+`config/delivery.yaml` (version 1: 3 attempts, waits of 1 s then 2 s, a
+`Retry-After` header honoured up to 30 s). Transient means a Slack timeout,
+connection error, HTTP 429 or 5xx, or an SMTP dropped or refused connection,
+timeout or 4xx reply. Anything else (a revoked webhook, HTTP 400/403/404,
+an SMTP login failure or 5xx reply) fails at once: retrying cannot help. The
+summary gives `attempts` per channel (0 when skipped), and every retry is
+logged as a warning: `slack delivery for 2026-11 attempt 1 failed: Slack
+webhook returned HTTP 503: ...; retrying in 1.0 s`. If the policy file is
+invalid, `notify` exits 1 naming the key, and an alert is still sent once,
+without retries. The dry-run outbox, the report and showback files and the
+run record are written to a temporary file and then moved into place, so a
+crash never leaves half a file.
+
+These variables have the same names as for `finops_reporter`, so one `.env`
+configures both. Webhook URLs and the SMTP password never appear in logs,
+outputs or error messages; they show as `[redacted]`.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| exit 0, `mode: "dry_run"`, `outbox_<month>.json` written | no webhook and no SMTP host or recipient configured | expected locally. To deliver, set the variables in `.env` or as GitHub secrets |
+| exit 1, `no report file report_<month>.json` | `report` has not run for that month in this `--out-dir` | run `report --month` first |
+| exit 1, `this version reads 'report' 1.x` | the report file has another schema or major version | regenerate it with this version's `report` command |
+| exit 1, `OwnerError: owners.yaml: no owner for X` | a department was added to `allocation_rules.yaml` without an owner, or an owner entry is malformed | add or fix the entry in `config/owners.yaml` and bump its `version` |
+| exit 1, `"result": "failed"`, `Slack webhook returned HTTP 403/404` | webhook revoked or wrong | create a new incoming webhook and update the secret. Then rerun: channels already delivered are skipped |
+| exit 1, `Slack webhook unreachable (ConnectionError/Timeout) (gave up after 3 attempts)` | network or Slack outage lasting longer than the retries (about 3 s) | rerun later (section 14); only the failed channel is sent |
+| exit 1, `Slack webhook returned HTTP 503: ... (gave up after 3 attempts)` | Slack is down or rate-limiting (429) | rerun later (section 14). Raise `max_attempts` or `max_delay_seconds` in `config/delivery.yaml` (bump its `version`) only for a recurring problem |
+| warning `... attempt 1 failed: ...; retrying in 1.0 s`, then exit 0 | a transient error that the retry absorbed | nothing to do; `attempts` is 2 or 3 in the summary |
+| exit 1, `ValueError: delivery.yaml: retry.max_attempts = 0 must be a whole number >= 1` | the retry policy was edited and is invalid | fix the key named in the message and rerun; alerts are still sent once (`retry policy unusable ...; sending the alert once without retries`) |
+| exit 1, `email failed (SMTPAuthenticationError ...)` | wrong SMTP user or password, or the provider needs an app password | fix the secret and rerun |
+| exit 0, `"result": "skipped_already_sent"` | this report was already delivered on that channel | intended. Use `--force-send` to send it again on purpose |
+| a stakeholder got the same month twice | the report changed between sends (status, for example fallback then verified, or figures after a rebuild) | intended: a changed report is a new message. Check `report_status` and `facts_sha256` in `notifications.jsonl` |
+| "VarianceLens alert: ... report blocked" | a blocking check failed or the total did not reconcile | section 2 |
+| "VarianceLens alert: ... report sent as data only" | the AI commentary failed verification, a cap was reached or the call failed | section 10; the data-only report is still correct |
+
+## 14. `variancelens`: recover a failed monthly run
+
+Every step can be rerun on its own, and a rerun is safe (REQ-016):
+
+* `make rebuild` replaces every table.
+* `variance`, `showback` and `ai-spend` only read tables.
+* `report` and `showback` replace their files whole: a failed write
+  leaves the previous files unchanged.
+* `notify` never resends a channel that already received the same report.
+
+**Symptom: tables missing** (exit 1; empty, expired or deleted dataset):
+
+```
+ERROR variancelens.pipeline: report for 2026-11 failed: 14 warehouse table(s) missing in dataset variancelens: raw_focus_billing, raw_gcp_billing_export, raw_budget and 11 more (run `make rebuild` first if tables are missing)
+ERROR variancelens.report.notify: ALERT VarianceLens alert: 2026-11 report failed | LookupError: 14 warehouse table(s) missing in dataset variancelens: raw_focus_billing, raw_gcp_billing_export, raw_budget and 11 more. Run `make rebuild` first if tables are missing (docs/runbook.md section 1).
+```
+
+`variance`, `showback` and `ai-spend` print the same first line with their own
+name. No output file is written. Before REQ-016 the same condition ran every
+check, logged 13 "check could not run" errors and exited 2, as if the data
+were bad.
+
+**Procedure.** Find the step that failed in the job log, then start from the
+first matching row and run every later step in order:
+
+| Failed step | Exit | Do this first | Then rerun |
+|---|---|---|---|
+| any command: `warehouse table(s) missing` | 1 | `make rebuild` (section 8; the BigQuery sandbox expires tables after 60 days) | the command that failed, then the later steps |
+| `rebuild`, a source file missing or invalid | 1 | restore `data/sample/` (`uv run python scripts/make_sample.py`) | `make rebuild` |
+| any command: `blocking checks failed` | 2 | section 2; never weaken the check | `make rebuild` once the data is fixed, then the steps |
+| `report`: `failed` with another error | 1 | read the error; the previous `report_<month>.*` pair is intact | `report --month` |
+| `report` exit 0, data only | 0 | nothing blocks delivery; section 10 for the cause | optionally `report` with a working model, then `notify` (a verified report is a new message) |
+| `notify`: a channel `failed` | 1 | section 13 (wrong secret or outage) | `notify --month`: only the failed channel is sent |
+
+Order of a full month: `make rebuild`, `variance`, `report`, `showback`,
+`ai-spend`, `notify`. Do not use `--force-send` to recover: it resends to
+channels that already got the message.
+
+Drill (local, nothing is sent):
+
+```bash
+VARIANCELENS_DUCKDB_PATH=data/recovery_drill.duckdb uv run python -m variancelens report --month 2026-11   # exit 1, the lines above
+VARIANCELENS_DUCKDB_PATH=data/recovery_drill.duckdb make rebuild                                           # then rerun: exit 0
+rm data/recovery_drill.duckdb
+```
 
 ## Escalation
 

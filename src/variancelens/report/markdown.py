@@ -124,7 +124,7 @@ def _findings(facts: dict[str, Any], commentary: dict[str, Any] | None) -> list[
         out += [f"### {_escape(title)} ({finding['severity']})", ""]
         if item:
             out += [item["explanation"], ""]
-        out += _finding_numbers(finding)
+        out += finding_numbers(finding)
         drivers = finding.get("drivers") or []
         if drivers:
             out += [
@@ -146,7 +146,7 @@ def _findings(facts: dict[str, Any], commentary: dict[str, Any] | None) -> list[
     return out
 
 
-def _finding_numbers(finding: dict[str, Any]) -> list[str]:
+def finding_numbers(finding: dict[str, Any]) -> list[str]:
     if finding["kind"] == "unallocated":
         return [
             f"Unallocated {money(finding['unallocated_cost'])} ({percent(finding['unallocated_pct'])} of the "
