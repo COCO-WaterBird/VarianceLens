@@ -353,6 +353,27 @@ REQ-014 (not built for `variancelens` yet).
 | a `Shared (not spread: ...)` row | no department had direct cost that month, so the pool could not be spread | not an error: the pool is shown as its own row and no breakdown is given |
 | a department disputes its shared cost | it cannot see why it received shared cost | the "Where each department's shared ... came from" table lists each pool service and the amount it received; the method is in `docs/data_dictionary.md` (`mart_shared_breakdown`) |
 
+## 12. `variancelens`: cloud and AI/LLM spend
+
+`uv run python -m variancelens ai-spend --month 2026-11 [--metric EffectiveCost] [--usage-log PATH]`
+runs the checks on the tables `make rebuild` built, loads the LLM usage log
+(default `runs/variancelens/llm_usage.jsonl`) into `raw_llm_usage`, and
+prints JSON with two parts that are never added together: `cloud_ai` (AI
+services in the bill, from `mart_ai_spend`, in the named metric) and
+`own_llm_usage` (VarianceLens's own commentary calls, estimated USD). No
+model is called and no file is written; rerunning is safe.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| exit 2, a `[FAIL]` check in the log | a blocking check failed | section 2, then `make rebuild` |
+| exit 1, `llm_usage.jsonl line N: ...` | a usage-log line is malformed (bad status, negative or non-integer tokens, timestamp without time zone, non-decimal cost) | fix or remove that line; the log is append-only, so keep a copy first. Nothing is loaded until every line passes |
+| `cloud_ai.available: false`, `no line with ServiceCategory 'AI and Machine Learning'` | the month has no AI lines, or the source does not use the FOCUS category (the real GCP extract has ServiceCategory `GCP`) | not an error; AI services under another category are not recognised (known gap) |
+| `tokens.available: false`, `0 of N lines are measured in tokens` | the service is billed in units other than `token`/`tokens` (for example characters, hours or `1K Tokens`) | not an error: a cost per million tokens would not cover the cost, so none is given |
+| `month_over_month.available: false` | the previous month has no billing data | not an error; `prior_month_cost` and `change_amount` are `null` |
+| `own_llm_usage.available: false`, `no LLM usage log` | no report has run with this log path | run `report` first, or pass `--usage-log` |
+| `own_llm_usage.available: false`, `no LLM calls logged in <month>` | calls are counted by the UTC date of the call, not the billing month reported on (a November report run on 3 December is a December call) | not an error. `ai-spend` needs a billing month in the data, so a month with calls but no bill cannot be queried yet (known gap) |
+| own LLM cost differs from the provider invoice | `cost_usd` is LiteLLM's price-map estimate at call time, not billed cost | use the provider invoice for accounting; the estimate is for trend and per-run caps |
+
 ## Escalation
 
 Data questions -> FinOps data owner. Allocation disputes -> the budget owner

@@ -35,6 +35,7 @@ def render_bigquery(template: str, focus_columns: list[str]) -> str:
         **template_vars(load_rules(), dialect),  # the committed allocation rules
         **PERIOD_PARAMS,  # the parameters of the analysis queries
         baseline_days=28,  # mart_daily_anomalies window (config/variance_thresholds.yaml)
+        month="2026-11",  # analysis/llm_usage_monthly.sql
     )
 
 

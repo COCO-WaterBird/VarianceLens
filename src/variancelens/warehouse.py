@@ -186,6 +186,7 @@ def render_sql(template: str, dialect: Dialect, dataset: str, sql_dir: Path = SQ
         "money_str": dialect.money_str,
         "month_spine": dialect.month_spine,
         "day_spine": dialect.day_spine,
+        "regex_match": dialect.regex_match,
         "seconds_between": dialect.seconds_between,
         "TOLERANCE": RECONCILIATION_TOLERANCE,
     }

@@ -4,6 +4,7 @@ One line per change or fix. Newest first.
 
 ## 2026-12-14
 
+- REQ-011: `variancelens` cloud and AI/LLM spend: `mart_ai_spend` (AI services in the bill by month, currency, cost metric, provider, service and department, with token lines and quantity for units `token`/`tokens` only), the LLM usage log loaded and validated into `raw_llm_usage`, and `python -m variancelens ai-spend --month` printing ID-free JSON with AI spend, share of the month and month-over-month change per metric, cost per million tokens only when every line of a service is in tokens, and VarianceLens's own LLM calls (estimated USD, by call month) kept apart from billed cost; acceptance criteria AC-REQ-011-1..4 written [REQ-011].
 - REQ-010: `variancelens` daily spike detection: `mart_daily_anomalies` compares each department-day of usage with the 28 calendar days before it over a day spine (days without usage are 0.00, so a gap never stretches the window; first-draft VAR-05); only usage-based lines of one day or less, corrections excluded; thresholds in `config/variance_thresholds.yaml` version 2 (`daily_anomaly`: 7 baseline days, $40 and a z-score of 4, a flat baseline counting as infinite); spikes become `daily_spike` findings in the facts and report, with availability reported when the data has too little daily history; prompt `variancelens_commentary` 1.1.0 (rule 11 explains the new finding); eval cases regenerated; dialect helpers `day_spine` and `seconds_between` [REQ-010].
 ## 2026-12-13
 

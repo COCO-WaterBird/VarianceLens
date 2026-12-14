@@ -240,7 +240,33 @@ the rules and thresholds live in `config/variance_thresholds.yaml`.
   its date, rendered in the report, and the offline commentary for it passes
   verification and the eval cases.
 
-* **AC-REQ-011** AI/LLM Spend Analysis: TODO.
+### REQ-011 Cloud and AI/LLM Spend Analysis
+
+Written 2026-12-14, before the work started. Two sources, never added
+together: AI services in the bill (ServiceCategory `AI and Machine
+Learning`) and VarianceLens's own LLM calls (the usage log).
+
+* **AC-REQ-011-1** Given AI lines of $4.00 (Gemini API) and $25.00 (Vertex
+  AI) in a month whose total is $105.00, and $2.00 of AI the month before,
+  then AI spend is $29.00, 27.6% of the month, $27.00 more than the prior
+  month, with per-service and per-department totals (by hand), for the named
+  cost metric; a month with billing but no AI line reports the analysis as
+  unavailable, with the reason.
+* **AC-REQ-011-2** Tokens are reported only when reliable: a service whose
+  every line is measured in tokens (2,000,000 tokens for $4.00) shows the
+  token count and $2.00 per million tokens; a service with one line in hours
+  and one in a scaled unit (`1K Tokens`) shows no token figure and says why.
+* **AC-REQ-011-3** Given a usage log with calls in two months, the month's
+  own LLM spend per model and prompt version (calls, ok / error / refused,
+  tokens, USD to six decimals) equals the hand totals; refused calls count
+  with zero tokens; no log file, or no call in the month, is reported
+  unavailable; a malformed log line loads nothing and names the line.
+* **AC-REQ-011-4** `python -m variancelens ai-spend --month YYYY-MM` runs the
+  checks, loads the log with a load job (no DML) and prints the JSON; the
+  output names the cost metric, labels synthetic data and the estimated
+  nature of own LLM cost, and contains no account, resource, line, run or
+  call IDs or tags.
+
 * **AC-REQ-013** Stakeholder Notifications: TODO.
 * **AC-REQ-014** Workflow Automation: TODO.
 * **AC-REQ-015** Workflow Monitoring: TODO.

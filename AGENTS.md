@@ -138,6 +138,7 @@ make rebuild                                               # variancelens: rebui
 uv run python -m variancelens variance --month 2026-11     # variancelens: variance facts JSON (--metric BilledCost|EffectiveCost, --period-months N); exit 2 if a check or the report total fails
 uv run python -m variancelens report --month 2026-11 --model offline-faulty   # variancelens: report with verified AI commentary, or data only + alert (offline | offline-flaky | offline-faulty | LiteLLM name)
 uv run python -m variancelens showback --month 2026-11     # variancelens: department showback (direct / shared / total per metric, shared breakdown); exit 2 if a check or a total fails
+uv run python -m variancelens ai-spend --month 2026-11     # variancelens: AI services in the bill + own LLM usage (estimated USD), JSON on stdout (--metric, --usage-log); exit 2 if a check fails
 make demo                                                  # variancelens: rebuild + report + showback for 2026-11 (LLM_MODEL, offline by default)
 make evals                                                 # variancelens: score LLM_MODEL on every case in evals/cases/ (exit 1 if one fails)
 ```
