@@ -28,7 +28,7 @@ def test_committed_cases_match_the_generator() -> None:
 def test_cases_cover_the_situations() -> None:
     cases = {c["name"]: c["facts"] for c in load_cases()}
     kinds = {f["kind"] for facts in cases.values() for f in facts["findings"]}
-    assert kinds == {"over_budget", "under_budget", "mom_swing", "unallocated"}
+    assert kinds == {"over_budget", "under_budget", "mom_swing", "unallocated", "daily_spike"}
     assert cases["sample-2026-11-billed"]["cost_metric"] == "BilledCost"
     assert cases["sample-2026-08-first-month"]["availability"]["month_over_month"]["available"] is False
     assert cases["sample-2026-10-correction-sensitive"]["corrections"] == [

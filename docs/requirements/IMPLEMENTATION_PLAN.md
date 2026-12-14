@@ -197,7 +197,7 @@ report end to end on the sandbox.
 | # | REQ | Main work | Gap items | Complexity |
 |---|---|---|---|---|
 | 1 | REQ-008 Showback Reporting | department direct / shared / total per metric; shared breakdown. As built (2026-12-13): `mart_shared_breakdown` per pool service (one pool, so the breakdown is by service), check 13, command `python -m variancelens showback` (both metrics in one file, no LLM, deterministic output); scheduling left to REQ-014 | G-10 | S |
-| 2 | REQ-010 Anomaly Detection | calendar-day baseline over a date spine | (first-draft VAR-05) | M |
+| 2 | REQ-010 Anomaly Detection | calendar-day baseline over a date spine. As built (2026-12-14): `mart_daily_anomalies` over a day spine (dialect helpers `day_spine`, `seconds_between`), daily usage lines only, thresholds in `config/variance_thresholds.yaml` version 2; spikes are findings of kind `daily_spike` in the variance facts and report (prompt 1.1.0, eval cases regenerated); no service drivers or alerts yet | (first-draft VAR-05) | M |
 | 3 | REQ-011 AI/LLM Spend Analysis | AI services in the bill plus own LLM usage mart | none | M |
 | 4 | REQ-020 API & JSON Integration | documented JSON shapes for facts, report and run log | G-14 | S |
 | 5 | REQ-013 Stakeholder Notifications | Slack, email, dry run, owner per finding, cross-run dedupe | G-16 | M |

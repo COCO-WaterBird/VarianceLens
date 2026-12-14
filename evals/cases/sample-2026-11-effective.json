@@ -1,13 +1,13 @@
 {
   "name": "sample-2026-11-effective",
-  "description": "Default thresholds, EffectiveCost: the injected Marketing overrun and the unallocated share.",
+  "description": "Default thresholds, EffectiveCost: the injected Marketing overrun, the injected SRE daily spike and the unallocated share.",
   "synthetic": true,
   "facts": {
     "report_month": "2026-11",
     "cost_metric": "EffectiveCost",
     "currency": "USD",
     "rules_version": "4",
-    "thresholds_version": "1",
+    "thresholds_version": "2",
     "coverage": {
       "first_charge_date": "2026-11-01",
       "last_charge_date": "2026-11-30",
@@ -28,6 +28,10 @@
         "reason": null
       },
       "full_month": {
+        "available": true,
+        "reason": null
+      },
+      "daily_anomalies": {
         "available": true,
         "reason": null
       }
@@ -136,6 +140,18 @@
             "change_pct": "58.4"
           }
         ]
+      },
+      {
+        "kind": "daily_spike",
+        "department": "SRE",
+        "severity": "alert",
+        "date": "2026-11-18",
+        "day_cost": "57.00",
+        "baseline_mean": "9.96",
+        "baseline_days": 28,
+        "excess_cost": "47.04",
+        "z_score": "48.92",
+        "drivers": []
       }
     ]
   }

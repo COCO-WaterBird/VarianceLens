@@ -34,6 +34,7 @@ def render_bigquery(template: str, focus_columns: list[str]) -> str:
         gcp_col=optional_column(header("gcp_billing_export.csv")),
         **template_vars(load_rules(), dialect),  # the committed allocation rules
         **PERIOD_PARAMS,  # the parameters of the analysis queries
+        baseline_days=28,  # mart_daily_anomalies window (config/variance_thresholds.yaml)
     )
 
 

@@ -44,6 +44,11 @@ class Thresholds:
     mom_amount: Decimal
     unallocated_max_pct: Decimal
     drivers_per_department: int
+    # Daily spikes (REQ-010); defaults equal config/variance_thresholds.yaml version 2.
+    spike_baseline_days: int = 28
+    spike_min_baseline_days: int = 7
+    spike_min_z: Decimal = Decimal("4.0")
+    spike_min_amount: Decimal = Decimal("40")
 
 
 def load_thresholds(path: Path = VARIANCE_THRESHOLDS_FILE) -> Thresholds:
@@ -51,10 +56,14 @@ def load_thresholds(path: Path = VARIANCE_THRESHOLDS_FILE) -> Thresholds:
         cfg = yaml.safe_load(fh) or {}
     if cfg.get("version") is None:
         raise ValueError(f"{path} has no top-level version")
-    bv, mom = cfg["budget_variance"], cfg["month_over_month"]
+    bv, mom, spike = cfg["budget_variance"], cfg["month_over_month"], cfg["daily_anomaly"]
 
     def d(value: Any) -> Decimal:
         return Decimal(str(value))
+
+    baseline_days, min_baseline_days = int(spike["baseline_days"]), int(spike["min_baseline_days"])
+    if not 1 <= min_baseline_days <= baseline_days:
+        raise ValueError(f"{path}: daily_anomaly needs 1 <= min_baseline_days <= baseline_days")
 
     return Thresholds(
         version=str(cfg["version"]),
@@ -66,7 +75,16 @@ def load_thresholds(path: Path = VARIANCE_THRESHOLDS_FILE) -> Thresholds:
         mom_amount=d(mom["min_amount"]),
         unallocated_max_pct=d(cfg["unallocated"]["max_pct_of_total"]),
         drivers_per_department=int(cfg.get("drivers_per_department", 3)),
+        spike_baseline_days=baseline_days,
+        spike_min_baseline_days=min_baseline_days,
+        spike_min_z=d(spike["min_z_score"]),
+        spike_min_amount=d(spike["min_amount"]),
     )
+
+
+def anomaly_context(wh: Warehouse) -> dict[str, Any]:
+    """Template context of ``mart_daily_anomalies``: the baseline window from the thresholds file."""
+    return {"baseline_days": load_thresholds().spike_baseline_days}
 
 
 def classify(row: dict[str, Any], th: Thresholds) -> list[tuple[str, str]]:
@@ -209,6 +227,8 @@ def find_variances(
                 },
             )
         )
+    spikes, spike_availability = _daily_spikes(wh, month, metric, currency, th)
+    findings += [(False, -Decimal(s["excess_cost"]), s["department"], s) for s in spikes]
     findings.sort(key=lambda f: f[:3])
 
     coverage = _coverage(wh, month)
@@ -230,6 +250,7 @@ def find_variances(
                 f"charges cover {coverage['first_charge_date']} to {coverage['last_charge_date']} only, "
                 "not the whole billing period",
             ),
+            "daily_anomalies": spike_availability,
         },
         "totals": {
             "total_cost": money(month_total["total_cost"]),
@@ -295,6 +316,61 @@ def _drivers(wh: Warehouse, where: str, departments: list[str], top_n: int) -> d
             }
         )
     return out
+
+
+def _daily_spikes(
+    wh: Warehouse, month: str, metric: str, currency: str, th: Thresholds
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Department-days of ``month`` (by charge date) above the daily thresholds, and whether the data allows it.
+
+    ``mart_daily_anomalies`` holds every day with its calendar-day baseline; here only the thresholds are
+    applied: enough baseline days, the amount, and the z-score (a flat baseline counts as infinite).
+    """
+    lit = wh.dialect.literal
+    where = f"charge_month = {lit(month)} AND cost_metric = {lit(metric)} AND billing_currency = {lit(currency)}"
+    table = wh.table("mart_daily_anomalies")
+    days, with_baseline = wh.query(
+        f"SELECT COUNT(*), COALESCE(SUM(CASE WHEN baseline_days >= {th.spike_min_baseline_days} THEN 1 ELSE 0 END), 0) "
+        f"FROM {table} WHERE {where}"
+    )[0]
+    if not days:
+        return [], _available(False, f"no daily usage lines (charge period of one day or less) in {month}")
+    if not with_baseline:
+        return [], _available(
+            False, f"fewer than {th.spike_min_baseline_days} earlier days of daily usage for every day of {month}"
+        )
+    rows = _select(
+        wh,
+        {
+            "date": f"CAST(charge_date AS {wh.dialect.STRING})",
+            "department": "department",
+            "cost": "cost",
+            "baseline_days": "baseline_days",
+            "trailing_mean": "trailing_mean",
+            "excess_cost": "excess_cost",
+            "z_score": "z_score",
+        },
+        f"FROM {table} WHERE {where} AND baseline_days >= {th.spike_min_baseline_days} "
+        f"AND excess_cost >= {th.spike_min_amount} "
+        f"AND (trailing_stddev = 0 OR z_score >= {th.spike_min_z}) "
+        "ORDER BY excess_cost DESC, charge_date, department",
+    )
+    spikes = [
+        {
+            "kind": "daily_spike",
+            "department": r["department"],
+            "severity": "alert",
+            "date": r["date"],
+            "day_cost": money(r["cost"]),
+            "baseline_mean": money(r["trailing_mean"]),
+            "baseline_days": int(r["baseline_days"]),
+            "excess_cost": money(r["excess_cost"]),
+            "z_score": None if r["z_score"] is None else str(Decimal(r["z_score"]).quantize(CENT)),
+            "drivers": [],
+        }
+        for r in rows
+    ]
+    return spikes, _available(True, "")
 
 
 def _coverage(wh: Warehouse, month: str) -> dict[str, Any]:

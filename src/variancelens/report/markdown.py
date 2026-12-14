@@ -153,6 +153,13 @@ def _finding_numbers(finding: dict[str, Any]) -> list[str]:
             f"month), threshold {percent(finding['threshold_pct'])}.",
             "",
         ]
+    if finding["kind"] == "daily_spike":
+        z = f", z-score {finding['z_score']}" if finding.get("z_score") is not None else ", flat baseline"
+        return [
+            f"{finding['date']}: {money(finding['day_cost'])}, {money(finding['excess_cost'])} above the "
+            f"{finding['baseline_days']}-day average of {money(finding['baseline_mean'])}{z}.",
+            "",
+        ]
     parts = [f"Actual {money(finding['actual_cost'])}"]
     if finding.get("budget") is not None:
         parts.append(

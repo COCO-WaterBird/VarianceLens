@@ -283,15 +283,16 @@ def test_report_total_that_does_not_reconcile_is_refused_ac_req_006_3(hand_wh: D
         find_variances(hand_wh, "2026-11")
 
 
-def test_sample_detects_the_injected_budget_overrun_only(sample_wh: DuckDBWarehouse) -> None:
-    """known_anomalies.json: Marketing over budget in 2026-11 is the only budget or month-over-month finding."""
+def test_sample_detects_the_injected_anomalies_only(sample_wh: DuckDBWarehouse) -> None:
+    """known_anomalies.json: Marketing over budget and the SRE daily spike in 2026-11 are the only findings
+    besides the unallocated share (AC-REQ-010-4 for the spike)."""
     found = {
         (month, f["department"], f["kind"])
         for month in ("2026-08", "2026-09", "2026-10", "2026-11")
         for f in find_variances(sample_wh, month)["findings"]
         if f["kind"] != "unallocated"
     }
-    assert found == {("2026-11", "Marketing", "over_budget")}
+    assert found == {("2026-11", "Marketing", "over_budget"), ("2026-11", "SRE", "daily_spike")}
     facts = find_variances(sample_wh, "2026-11")
     (marketing,) = [f for f in facts["findings"] if f["department"] == "Marketing"]
     assert (marketing["actual_cost"], marketing["budget"], marketing["variance_amount"], marketing["variance_pct"]) == (
@@ -324,7 +325,7 @@ def test_facts_carry_no_identifiers(sample_wh: DuckDBWarehouse) -> None:
 
 def test_committed_thresholds_file_loads() -> None:
     th = load_thresholds()
-    assert th.version == "1"
+    assert th.version == "2"
     assert (th.over_pct, th.over_amount) == (Decimal("10.0"), Decimal("100"))
 
 

@@ -77,6 +77,15 @@ class Dialect:
         of the one-row ``from_clause``), so a month without cost still gets a row."""
         raise NotImplementedError
 
+    def day_spine(self, from_clause: str, first_date: str, last_date: str) -> str:
+        """``SELECT charge_date`` (DATE) for every calendar day from ``first_date`` to ``last_date`` (DATE
+        columns of the one-row ``from_clause``), so a day without cost still gets a row."""
+        raise NotImplementedError
+
+    def seconds_between(self, start_expr: str, end_expr: str) -> str:
+        """Whole seconds from one UTC timestamp to another."""
+        raise NotImplementedError
+
     @staticmethod
     def json_path(key: str) -> str:
         # Quote the key so keys with spaces or a leading blank (" org") work.
@@ -117,6 +126,16 @@ class DuckDBDialect(Dialect):
             f"FROM {from_clause}) AS spine"
         )
 
+    def day_spine(self, from_clause: str, first_date: str, last_date: str) -> str:
+        return (
+            f"SELECT CAST(day_start AS DATE) AS charge_date FROM ("
+            f"SELECT unnest(generate_series(CAST({first_date} AS TIMESTAMP), CAST({last_date} AS TIMESTAMP), "
+            f"INTERVAL 1 DAY)) AS day_start FROM {from_clause}) AS spine"
+        )
+
+    def seconds_between(self, start_expr: str, end_expr: str) -> str:
+        return f"date_diff('second', {start_expr}, {end_expr})"
+
 
 class BigQueryDialect(Dialect):
     name = "bigquery"
@@ -141,6 +160,15 @@ class BigQueryDialect(Dialect):
             f"CAST(CONCAT({last_month}, '-01') AS DATE), INTERVAL 1 MONTH)) AS month_start"
         )
 
+    def day_spine(self, from_clause: str, first_date: str, last_date: str) -> str:
+        return (
+            f"SELECT charge_date FROM {from_clause}, "
+            f"UNNEST(GENERATE_DATE_ARRAY({first_date}, {last_date}, INTERVAL 1 DAY)) AS charge_date"
+        )
+
+    def seconds_between(self, start_expr: str, end_expr: str) -> str:
+        return f"TIMESTAMP_DIFF({end_expr}, {start_expr}, SECOND)"
+
 
 def render_sql(template: str, dialect: Dialect, dataset: str, sql_dir: Path = SQL_DIR, **context: Any) -> str:
     """Render a template (path relative to ``sql_dir``) for one dialect."""
@@ -157,6 +185,8 @@ def render_sql(template: str, dialect: Dialect, dataset: str, sql_dir: Path = SQ
         "month_str": dialect.month_str,
         "money_str": dialect.money_str,
         "month_spine": dialect.month_spine,
+        "day_spine": dialect.day_spine,
+        "seconds_between": dialect.seconds_between,
         "TOLERANCE": RECONCILIATION_TOLERANCE,
     }
     ctx.update(context)

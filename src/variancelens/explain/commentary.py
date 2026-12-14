@@ -149,7 +149,7 @@ def _numbers(finding: dict[str, Any]) -> dict[str, str]:
     return {
         k: v
         for k, v in finding.items()
-        if k not in ("id", "kind", "department", "severity", "drivers") and isinstance(v, str)
+        if k not in ("id", "kind", "department", "severity", "drivers", "date") and isinstance(v, str)
     }
 
 
@@ -177,6 +177,20 @@ def _item(finding: dict[str, Any], metric: str) -> dict[str, Any]:
             f"{metric} matched no allocation rule, above the {percent(finding['threshold_pct'])} threshold."
         )
         action = "Find the owners of the unallocated lines and add tags or allocation rules for them."
+    elif kind == "daily_spike":
+        title = f"{dept} daily spend spike on {finding['date']}"
+        explanation = (
+            f"On {finding['date']} {dept} spent {usd(finding['day_cost'])} in {metric}, "
+            f"{usd(finding['excess_cost'])} above its average of {usd(finding['baseline_mean'])} a day over the "
+            f"previous {finding['baseline_days']} days. The data shows no driver for the day; {UNEXPLAINED}."
+        )
+        action = f"Ask the {dept} budget owner what ran on {finding['date']} and whether it will recur."
+        hypotheses.append(
+            {
+                "statement": f"A one-off job or a misconfigured resource may have run in {dept}.",
+                "status": HYPOTHESIS_STATUS,
+            }
+        )
     else:
         drivers_text, observed = _drivers_sentence(finding)
         if kind in ("over_budget", "under_budget"):
@@ -224,6 +238,7 @@ AVAILABILITY_NAMES = {
     "month_over_month": "Month-over-month comparison",
     "variance_drivers": "Service-level drivers",
     "full_month": "Full-month coverage",
+    "daily_anomalies": "Daily spike detection",
 }
 
 

@@ -291,6 +291,9 @@ with its cost metric and currency. Thresholds: `config/variance_thresholds.yaml`
 | exit 1, `<month> has 2 billing currencies` | a second currency in the month | not supported until FX conversion exists; report per currency |
 | `availability.*.available: false` | no budget rows, no earlier month, or a partial month | not an error; the reason is in the facts |
 | `Unallocated` alert every month on the sample | tax lines match no allocation rule | expected on the sample (open decision); add a rule if tax should be allocated |
+| a `daily_spike` finding (REQ-010) | one department-day of usage is at least $40 and 4 standard deviations above its average day over the previous 28 calendar days (`config/variance_thresholds.yaml`, `daily_anomaly`) | `SELECT * FROM variancelens.mart_daily_anomalies WHERE department = '<department>' AND charge_date BETWEEN DATE '<28 days before>' AND DATE '<date>'` shows the day and its baseline; ask the budget owner what ran that day. The finding has no SQL driver, so the commentary says the cause needs their confirmation |
+| `availability.daily_anomalies.available: false` | no usage line covers one day or less in the month (monthly exports, or only fees and tax), or no day has 7 earlier days of daily usage (the first week of the data, or a one-day extract such as the 115 real GCP rows) | not an error: daily spikes cannot be judged from this data; the reason is in the facts and the report |
+| a spike expected but not reported | the day is under $40 or under 4 standard deviations, or the lines span more than a day, are not usage-based, or are corrections | check the day in `mart_daily_anomalies`; change the thresholds only with a `version` bump and the sample test (`tests/unit/test_daily_anomalies.py`) still passing |
 
 ## 10. `variancelens`: report with AI commentary (data-only fallback)
 

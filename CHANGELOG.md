@@ -2,6 +2,9 @@
 
 One line per change or fix. Newest first.
 
+## 2026-12-14
+
+- REQ-010: `variancelens` daily spike detection: `mart_daily_anomalies` compares each department-day of usage with the 28 calendar days before it over a day spine (days without usage are 0.00, so a gap never stretches the window; first-draft VAR-05); only usage-based lines of one day or less, corrections excluded; thresholds in `config/variance_thresholds.yaml` version 2 (`daily_anomaly`: 7 baseline days, $40 and a z-score of 4, a flat baseline counting as infinite); spikes become `daily_spike` findings in the facts and report, with availability reported when the data has too little daily history; prompt `variancelens_commentary` 1.1.0 (rule 11 explains the new finding); eval cases regenerated; dialect helpers `day_spine` and `seconds_between` [REQ-010].
 ## 2026-12-13
 
 - REQ-008: `variancelens` showback: `mart_shared_breakdown` (which shared services each department's shared cost came from, per month, currency and cost metric; G-10), check `shared_breakdown_reconciles` (error; the breakdown sums to `shared_allocated` within 0.01), and `python -m variancelens showback --month` writing `outputs/variancelens/showback_<month>.{md,json}` with direct, shared and total cost per department for EffectiveCost and BilledCost separately, Unallocated and an unspread pool on their own rows, totals reconciled with the staged total (exit 2 otherwise) and byte-identical output on rerun; `make demo` also writes the showback; acceptance criteria AC-REQ-008-1..4 written [REQ-008].
