@@ -26,6 +26,7 @@ import logging
 import os
 import re
 import smtplib
+import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.message import EmailMessage
@@ -292,7 +293,8 @@ def send_alert(settings: Settings, title: str, details: str, policy: RetryPolicy
     text = redact(f"VarianceLens alert: {title}\n{details}", settings.secrets)
     log.error("ALERT %s", text.replace("\n", " | "))
     if os.environ.get("GITHUB_ACTIONS") == "true":
-        print(f"::error title=VarianceLens::{text}".replace("\n", " | "))
+        # stderr: Actions reads annotations from both streams, and stdout carries the command's JSON.
+        print(f"::error title=VarianceLens::{text}".replace("\n", " | "), file=sys.stderr)
     url = settings.alert_slack_webhook_url or settings.slack_webhook_url
     if not url:
         return []

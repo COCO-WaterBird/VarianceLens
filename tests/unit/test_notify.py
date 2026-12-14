@@ -402,7 +402,9 @@ def test_send_alert_targets_and_never_raises_ac_req_013_5(
     assert (
         send_alert(Settings(alert_slack_webhook_url=ALERT_HOOK), "2026-11 report failed", f"url was {ALERT_HOOK}") == []
     )
-    assert capsys.readouterr().out.startswith("::error title=VarianceLens::VarianceLens alert: 2026-11 report failed")
+    captured = capsys.readouterr()
+    assert captured.err.startswith("::error title=VarianceLens::VarianceLens alert: 2026-11 report failed")
+    assert captured.out == ""  # stdout carries the command's JSON only
     assert ALERT_HOOK not in caplog.text and "alert delivery to Slack failed" in caplog.text
 
 
@@ -439,6 +441,21 @@ def test_report_delivers_its_alerts_ac_req_013_5(
     text = fake.calls[-1]["json"]["text"]
     assert text.startswith("VarianceLens alert: 2026-11 report blocked\nBlocking checks failed: ")
     assert "staging_key_fields_not_null" in text and "docs/runbook.md section 2" in text
+
+
+def test_alert_annotation_keeps_report_stdout_json_ac_req_013_5(
+    rebuilt: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    """AC-REQ-013-5: on GitHub Actions a data-only run still prints only its run JSON on stdout.
+
+    Regression: the ``::error`` annotation went to stdout and broke the JSON that callers parse.
+    """
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    capsys.readouterr()
+    assert pipeline.main(["report", *rebuilt, "--model", "offline-faulty"]) == pipeline.EXIT_OK
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["report_month"] == "2026-11"
+    assert "::error title=VarianceLens::VarianceLens alert: 2026-11 report sent as data only" in captured.err
 
 
 def test_failed_alert_delivery_keeps_the_exit_code_ac_req_013_5(
