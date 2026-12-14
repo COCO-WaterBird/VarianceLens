@@ -19,6 +19,12 @@ every number and driver, retries once, and writes
 ``outputs/variancelens/report_<month>.{md,json}``: with the verified
 commentary, or data only plus an alert. ``make demo`` = rebuild + report.
 
+``python -m variancelens showback --month YYYY-MM`` (REQ-008) does the same
+checks and writes ``outputs/variancelens/showback_<month>.{md,json}``: each
+department's direct, shared and total cost for BilledCost and EffectiveCost,
+and which shared services its shared cost came from. No LLM is involved; the
+files are identical on every rerun with the same data.
+
 ``python -m variancelens evals [--model]`` runs every case in ``evals/cases/``
 and prints the scores; exit 1 if any case fails.
 
@@ -40,6 +46,7 @@ from .config import COST_METRICS, OUTPUTS_DIR, RUNS_DIR, SAMPLE_DIR, Settings
 from .explain.evals import run_evals
 from .ingest.load import load_sample
 from .report.monthly import build_report
+from .report.showback import write_showback
 from .transform.models import build_models
 from .transform.quality import CheckResult, blocking_failures, run_checks
 from .variance.analysis import ReconciliationError, find_variances, period_over_period, to_json
@@ -115,6 +122,9 @@ def main(argv: list[str] | None = None) -> int:
     report_cmd.add_argument("--model", help="LiteLLM model name or offline / offline-flaky / offline-faulty")
     report_cmd.add_argument("--out-dir", type=Path, default=OUTPUTS_DIR)
     report_cmd.add_argument("--runs-dir", type=Path, default=RUNS_DIR, help="run file and LLM usage log")
+    showback_cmd = sub.add_parser("showback", help="write the month's department showback (after rebuild)")
+    showback_cmd.add_argument("--month", required=True, help="billing month, YYYY-MM")
+    showback_cmd.add_argument("--out-dir", type=Path, default=OUTPUTS_DIR)
     evals_cmd = sub.add_parser("evals", help="score the commentary model on every case in evals/cases/")
     evals_cmd.add_argument("--model", help="default: LLM_MODEL")
     parser.add_argument("-v", "--verbose", action="store_true")
@@ -140,6 +150,8 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_ERROR
     if args.command == "report":
         return _report(wh, args.month, settings, args.metric, args.model, args.out_dir, args.runs_dir)
+    if args.command == "showback":
+        return _showback(wh, args.month, args.out_dir)
     if args.command == "variance":
         return _variance(wh, args.month, args.metric or settings.cost_metric, args.period_months)
     try:
@@ -214,6 +226,23 @@ def _report(
     finally:
         wh.close()
     print(json.dumps(run.as_dict(), indent=2))
+    return EXIT_OK
+
+
+def _showback(wh: Warehouse, month: str, out_dir: Path) -> int:
+    try:
+        if _blocked(wh):
+            return EXIT_DQ
+        files = write_showback(wh, month, out_dir)
+    except ReconciliationError as exc:
+        log.error("%s; no showback is produced", exc)
+        return EXIT_DQ
+    except Exception as exc:
+        log.error("showback for %s failed: %s (run `make rebuild` first if tables are missing)", month, exc)
+        return EXIT_ERROR
+    finally:
+        wh.close()
+    print(json.dumps({"markdown_path": str(files.markdown_path), "json_path": str(files.json_path)}, indent=2))
     return EXIT_OK
 
 

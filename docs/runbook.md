@@ -123,6 +123,7 @@ Checks of the new `variancelens` package (`sql/variancelens/checks/`, run by
 | `duplicate_line_ids` | the same source line id (`x_LineId`) appears more than once: a file delivered or appended twice. Lines are never dropped and equal amounts are not duplicates; GCP native lines have no line id and are not checked (the count is shown) | replace the source file with a single copy and run `make rebuild` |
 | `cost_reconciliation` | a layer (staged, `mart_cost_monthly`, allocated, department; later the report) has a different line count than raw, or a BilledCost or EffectiveCost total 0.01 or more away from raw, for some source (or `ALL` sources), month and currency. The department layer is compared on amounts only, for `ALL` sources. `observed` names the largest difference | `SELECT * FROM variancelens.mart_reconciliation WHERE billing_month = '<month>' ORDER BY cost_metric, source_system, layer_rank` shows where the cost changed; fix that model (usually a join or filter dropping or repeating lines, or a shared pool not fully spread) and run `make rebuild` |
 | `budget_coverage` (warn) | a department has cost in a month that has budget rows, but no budget row of its own (Unallocated and an unspread pool are exempt) | add the budget row (`scripts/make_sample.py` for the sample) and run `make rebuild`; until then its budget variance is n/a |
+| `shared_breakdown_reconciles` | for some department, month and metric, the rows of `mart_shared_breakdown` do not sum to its `shared_allocated` in `mart_department_monthly` within 0.01 (or one of the two is missing): the two marts were built from different data or one was changed after the build. `observed` names the largest difference | run `make rebuild`; if it persists, `SELECT * FROM variancelens.mart_shared_breakdown WHERE billing_month = '<month>' AND department = '<department>'` against the department row, and fix whichever mart no longer spreads the pool as `sql/variancelens/marts/mart_department_monthly.sql` does |
 
 4. Never bypass a blocking check to "just send it": a wrong number in front
    of the CFO costs more than a late report. Tell the report audience it is
@@ -329,6 +330,25 @@ uv run python -m variancelens report --month 2026-11 --model offline-faulty  # b
 LLM_MAX_TOKENS_PER_RUN=500 uv run python -m variancelens report --month 2026-11   # cap: no call, data only + alert
 uv run python -m variancelens evals                                            # every case in evals/cases/ passes
 ```
+
+## 11. `variancelens`: department showback
+
+`uv run python -m variancelens showback --month 2026-11` (also run by
+`make demo`) runs the checks on the tables `make rebuild` built and writes
+`outputs/variancelens/showback_<month>.md` and `.json`: each department's
+direct, shared and total cost for EffectiveCost and BilledCost separately,
+and which shared services its shared cost came from. No model is called. The
+files carry no run id or timestamp, so a rerun on the same data overwrites
+them with identical bytes: rerunning a month is always safe. Scheduling is
+REQ-014 (not built for `variancelens` yet).
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| exit 2, no file written, a `[FAIL]` check in the log | a blocking check failed (often `cost_reconciliation` or `shared_breakdown_reconciles`) | section 2, then `make rebuild` |
+| exit 2, `reported total ... != staged total ...; no showback is produced` | the department total of a metric differs from `stg_billing` by 0.01 or more | compare the layers in `mart_reconciliation` for that month; never send the figures |
+| exit 1, `no billing lines for <month>` | month not in the data | pick a month the data covers, or rebuild |
+| a `Shared (not spread: ...)` row | no department had direct cost that month, so the pool could not be spread | not an error: the pool is shown as its own row and no breakdown is given |
+| a department disputes its shared cost | it cannot see why it received shared cost | the "Where each department's shared ... came from" table lists each pool service and the amount it received; the method is in `docs/data_dictionary.md` (`mart_shared_breakdown`) |
 
 ## Escalation
 

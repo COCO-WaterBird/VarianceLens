@@ -104,7 +104,7 @@ def _check_metric(cost_metric: str) -> str:
     return cost_metric
 
 
-def _currency(wh: Warehouse, month: str) -> str:
+def month_currency(wh: Warehouse, month: str) -> str:
     rows = wh.query(
         f"SELECT DISTINCT billing_currency FROM {wh.table('stg_billing')} "
         f"WHERE billing_month = {wh.dialect.literal(month)} ORDER BY billing_currency"
@@ -122,7 +122,7 @@ def find_variances(
     """The facts for one month and one cost metric (JSON-ready: money as ``"123.45"``, percent as ``"12.3"``)."""
     th = thresholds or load_thresholds()
     metric = _check_metric(cost_metric)
-    currency = _currency(wh, month)
+    currency = month_currency(wh, month)
     lit = wh.dialect.literal
     where = f"billing_month = {lit(month)} AND cost_metric = {lit(metric)} AND billing_currency = {lit(currency)}"
 
@@ -156,7 +156,7 @@ def find_variances(
         },
         f"FROM {wh.table('mart_department_monthly')} WHERE {where}",
     )[0]
-    _reconcile_report_total(wh, month, metric, currency, month_total["total_cost"])
+    reconcile_report_total(wh, month, metric, currency, month_total["total_cost"])
     budgeted_actual = "SUM(CASE WHEN budget IS NOT NULL THEN actual_cost END)"
     unallocated = "SUM(CASE WHEN is_unallocated THEN total_cost ELSE 0 END)"
     totals = _select(
@@ -315,7 +315,7 @@ def _coverage(wh: Warehouse, month: str) -> dict[str, Any]:
     return {**row, "line_count": int(row["line_count"]), "month_complete": bool(row["month_complete"])}
 
 
-def _reconcile_report_total(wh: Warehouse, month: str, metric: str, currency: str, reported: Decimal | None) -> None:
+def reconcile_report_total(wh: Warehouse, month: str, metric: str, currency: str, reported: Decimal | None) -> None:
     """AC-REQ-006-3: the grand total to be reported equals the staged total within the tolerance."""
     lit = wh.dialect.literal
     staged = wh.query(
@@ -342,7 +342,7 @@ def period_over_period(
     if months < 1:
         raise ValueError("a period is at least one month")
     metric = _check_metric(cost_metric)
-    currency = _currency(wh, end_month)
+    currency = month_currency(wh, end_month)
     current = (shift_month(end_month, 1 - months), end_month)
     prior = (shift_month(end_month, 1 - 2 * months), shift_month(end_month, -months))
     first_month = wh.query(f"SELECT MIN(billing_month) FROM {wh.table('mart_budget_variance')}")[0][0]

@@ -52,6 +52,12 @@ MODELS: tuple[Model, ...] = (
         allocation_context,
     ),
     Model(
+        "mart_shared_breakdown",
+        "variancelens/marts/mart_shared_breakdown.sql",
+        ("mart_cost_allocated", "mart_department_monthly"),
+        allocation_context,
+    ),
+    Model(
         "mart_budget_variance",
         "variancelens/marts/mart_budget_variance.sql",
         ("mart_department_monthly", "raw_budget"),
