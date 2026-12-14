@@ -134,6 +134,12 @@ python scripts/download_sample.py                          # default source: ~49
 python scripts/download_sample.py --dataset sample-10000   # demo templates
 python scripts/synthesize_history.py                       # demo data (deterministic, fixed seed)
 uv run python scripts/make_sample.py                       # variancelens: rewrite the committed data/sample/ (synthetic, byte-identical)
+make rebuild                                               # variancelens: rebuild every table from data/sample/ (VARIANCELENS_BACKEND=duckdb|bigquery)
+uv run python -m variancelens variance --month 2026-11     # variancelens: variance facts JSON (--metric BilledCost|EffectiveCost, --period-months N); exit 2 if a check or the report total fails
+uv run python -m variancelens report --month 2026-11 --model offline-faulty   # variancelens: report with verified AI commentary, or data only + alert (offline | offline-flaky | offline-faulty | LiteLLM name)
+uv run python -m variancelens showback --month 2026-11     # variancelens: department showback (direct / shared / total per metric, shared breakdown); exit 2 if a check or a total fails
+make demo                                                  # variancelens: rebuild + report + showback for 2026-11 (LLM_MODEL, offline by default)
+make evals                                                 # variancelens: score LLM_MODEL on every case in evals/cases/ (exit 1 if one fails)
 ```
 
 ### Run tests
@@ -212,9 +218,10 @@ BigQuery SQL with sqlglot.
 * `config/` - `allocation_rules.yaml`, `thresholds.yaml`, `focus_validator_overrides.yaml`
 * `data/` - `budget.csv` (synthetic demo, committed); `raw/` (downloads, `focus_gcp/` extract) and `synthetic/*.parquet` (generated, ignored); `synthetic/known_anomalies.json`
 * `sql/raw/`, `sql/staging/`, `sql/marts/`, `sql/checks/` - all SQL, shared by both backends
-* `sql/variancelens/` - SQL of the `variancelens` package (templates use `{{ ds }}`, `{{ MONEY }}`, `{{ TIMESTAMP }}`, `col()`); every file must render and parse as BigQuery (`tests/unit/test_sql_bigquery.py`)
+* `sql/variancelens/` - SQL of the `variancelens` package (templates use `{{ ds }}`, `{{ MONEY }}`, `{{ TIMESTAMP }}`, `col()`, `month_str()`, `money_str()`, `month_spine()` (one row per month, so a missing month is 0, not skipped), `{{ TOLERANCE }}` = `config.RECONCILIATION_TOLERANCE`; `analysis/` holds parameterised queries run by `variancelens.variance`, thresholds in `config/variance_thresholds.yaml`, cost metric from `VARIANCELENS_COST_METRIC`); every file must render and parse as BigQuery (`tests/unit/test_sql_bigquery.py`)
 * `src/finops_reporter/` - pipeline modules
-* `prompts/` - versioned LLM prompts (front matter with `version`)
+* `prompts/` - versioned LLM prompts (front matter with `version`); `variance_summary.md` for `finops_reporter`, `variancelens_commentary.md` for `variancelens`
+* `evals/cases/` - commentary evaluation cases (SQL facts from the sample, written by `scripts/make_eval_cases.py`); `evals/README.md`
 * `scripts/` - data download, synthesis, export, validator, failure simulation, GCP setup
 * `tests/` - pytest suite
 * `docs/` - architecture, runbook, data dictionary, Looker Studio build sheet, development plan (Chinese)
@@ -245,7 +252,10 @@ Operators: `equals`, `in`, `regex`, `is_null`. Fields: `provider`,
 `sub_account_id`, `sub_account_name`, `service_name`, `service_category`,
 `charge_category`, `region_id`, `tag.<key>` (key declared under `tag_keys`).
 `allocate.py` validates the file and raises `RuleError` on mistakes. Bump
-`version`, then run `pytest tests/test_allocate.py`.
+`version`, then run `pytest tests/test_allocate.py`. Both packages read the
+same file: `variancelens.transform.allocate` also validates it (its
+`RuleError` names the rule), so run `pytest tests/unit/test_allocation.py`
+too.
 
 ### Adding a data-quality check
 
@@ -275,6 +285,13 @@ the check table in `docs/runbook.md`.
 3. Document the table and its grain in `docs/architecture.md` and its columns in `docs/data_dictionary.md`.
 4. Add a hand-calculated test against `tiny_wh`.
 
+In the `variancelens` package: create `sql/variancelens/marts/mart_<name>.sql`
+as `CREATE OR REPLACE TABLE {{ ds }}.mart_<name> AS SELECT ...` (money as
+`{{ MONEY }}`), append a `Model` with its `depends_on` to `MODELS` in
+`src/variancelens/transform/models.py`, document it in
+`docs/data_dictionary.md`, and add a hand-calculated test (see
+`tests/unit/test_models.py`); the registry tests fail until all of this matches.
+
 ### Adding a dialect helper
 
 When DuckDB and BigQuery need different syntax, add a method to `Dialect` and
@@ -294,6 +311,12 @@ Edit `prompts/variance_summary.md` and bump `version`. When the JSON shape
 changes, update the offline writer and parsing in `summarize.py`, the checks in
 `verify.py`, rendering in `report.py`, and `tests/test_summarize.py` /
 `tests/test_verify.py`. Drill the fallback with `--model offline-faulty`.
+
+In the `variancelens` package: edit `prompts/variancelens_commentary.md` and bump
+`version`; a shape change also updates `explain/commentary.py` (offline
+writer), `explain/verify.py`, `explain/evals.py` (scores),
+`report/markdown.py`, and `tests/unit/test_commentary.py`. Then run
+`make evals` (every case must pass offline) and drill `--model offline-faulty`.
 
 ### Adding a setting
 
@@ -381,8 +404,8 @@ These hold for every change. A change that breaks one MUST NOT be merged.
 
 ### Prompts
 
-* Any change to `prompts/variance_summary.md` bumps its `version` in the front matter (semver).
-* Prompt and output shape changes need matching updates in `summarize.py`, `verify.py` and `tests/test_summarize.py`.
+* Any change to `prompts/variance_summary.md` or `prompts/variancelens_commentary.md` bumps its `version` in the front matter (semver).
+* Prompt and output shape changes need matching updates in `summarize.py`, `verify.py` and `tests/test_summarize.py` (`variancelens`: `explain/commentary.py`, `explain/verify.py`, `tests/unit/test_commentary.py`, and `make evals` passing).
 
 ### Allocation
 

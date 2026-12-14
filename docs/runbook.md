@@ -116,6 +116,14 @@ Checks of the new `variancelens` package (`sql/variancelens/checks/`, run by
 | `commitment_purchase_effective_zero` | commitment Purchase with EffectiveCost <> 0 (FOCUS CAU-EffectiveCost-C-020-C): amortized cost would count the purchase twice | report to the data provider; do not send effective-cost figures until fixed |
 | `contracted_equals_list_without_negotiated_rate` | ContractedUnitPrice = ListUnitPrice but ContractedCost <> ListCost | inspect the prices of the lines; usually a provider export defect |
 | `commitment_cost_coverage` | per commitment and month, sum of EffectiveCost <> sum of BilledCost: purchase, used and unused lines do not add up | check that all three line kinds arrived for the month (late export) before escalating |
+| `raw_row_counts` | a raw table is empty, missing from `raw_load_manifest`, or holds a different row count than the load wrote (sandbox expiry, interrupted load) | run `make rebuild` (section 8) |
+| `staging_key_fields_not_null` | a field every figure depends on (provider, service, service category, charge category, charge and billing period start, billing month, currency, billed and effective cost) is NULL or blank: the provider changed the export | fix the source or the map in `sql/variancelens/staging/stg_billing.sql`, with a test |
+| `charge_period_in_billing_period` | a charge starts outside its billing period and is not `ChargeClass = Correction` (corrections for earlier periods are exempt): mis-dated or late lines | inspect the lines in `stg_billing`; confirm with the provider before sending |
+| `single_billing_currency` | more than one BillingCurrency; there is no FX conversion, and currencies are never added together | report each currency separately until FX conversion exists |
+| `duplicate_line_ids` | the same source line id (`x_LineId`) appears more than once: a file delivered or appended twice. Lines are never dropped and equal amounts are not duplicates; GCP native lines have no line id and are not checked (the count is shown) | replace the source file with a single copy and run `make rebuild` |
+| `cost_reconciliation` | a layer (staged, `mart_cost_monthly`, allocated, department; later the report) has a different line count than raw, or a BilledCost or EffectiveCost total 0.01 or more away from raw, for some source (or `ALL` sources), month and currency. The department layer is compared on amounts only, for `ALL` sources. `observed` names the largest difference | `SELECT * FROM variancelens.mart_reconciliation WHERE billing_month = '<month>' ORDER BY cost_metric, source_system, layer_rank` shows where the cost changed; fix that model (usually a join or filter dropping or repeating lines, or a shared pool not fully spread) and run `make rebuild` |
+| `budget_coverage` (warn) | a department has cost in a month that has budget rows, but no budget row of its own (Unallocated and an unspread pool are exempt) | add the budget row (`scripts/make_sample.py` for the sample) and run `make rebuild`; until then its budget variance is n/a |
+| `shared_breakdown_reconciles` | for some department, month and metric, the rows of `mart_shared_breakdown` do not sum to its `shared_allocated` in `mart_department_monthly` within 0.01 (or one of the two is missing): the two marts were built from different data or one was changed after the build. `observed` names the largest difference | run `make rebuild`; if it persists, `SELECT * FROM variancelens.mart_shared_breakdown WHERE billing_month = '<month>' AND department = '<department>'` against the department row, and fix whichever mart no longer spreads the pool as `sql/variancelens/marts/mart_department_monthly.sql` does |
 
 4. Never bypass a blocking check to "just send it": a wrong number in front
    of the CFO costs more than a late report. Tell the report audience it is
@@ -228,6 +236,122 @@ report says so instead of guessing, and the run exits 0. To get budget
 variance on real data, provide a budget CSV with `FINOPS_BUDGET_PATH`. The
 partial-month check then blocks, as it should, until a complete month of
 billing data is loaded.
+
+---
+
+## 8. `variancelens`: rebuild every table (BigQuery sandbox or local)
+
+`make rebuild` (= `uv run python -m variancelens rebuild`) loads
+`data/sample/` with load jobs (Parquet, `WRITE_TRUNCATE`), rebuilds
+`stg_billing` with `CREATE OR REPLACE TABLE`, runs the checks and prints a
+JSON summary: tables and row counts, cost totals per source, currency and
+metric, check results. Exit codes: 0 ok, 1 error, 2 blocking check failed
+(section 2). Running it twice must print the same summary.
+
+**First run on the BigQuery sandbox**
+
+1. Create a project in the Google Cloud console without billing (sandbox).
+2. In `.env`: `VARIANCELENS_BACKEND=bigquery`, `GCP_PROJECT_ID=<project id>`,
+   optionally `BQ_DATASET` (default `variancelens`) and `BQ_LOCATION`
+   (default `US`).
+3. Sign in: `gcloud auth application-default login`. No key files: leave
+   `GOOGLE_APPLICATION_CREDENTIALS` empty.
+4. `make rebuild`. The dataset is created if missing.
+5. Optional check of AC-REQ-003-4:
+   `VARIANCELENS_INTEGRATION=1 uv run pytest tests/integration -q`.
+
+Least privilege for a CI identity (Workload Identity Federation): BigQuery
+Job User on the project, BigQuery Data Editor on the `BQ_DATASET` dataset
+only.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `cannot connect to the warehouse: VARIANCELENS_BACKEND=bigquery needs GCP_PROJECT_ID` | project not set | set `GCP_PROJECT_ID` in `.env` |
+| `DefaultCredentialsError` or 403 on the first load | not signed in, or the account lacks the roles above | `gcloud auth application-default login`; check roles |
+| `Not found: Table ... was not found` after some weeks | sandbox tables expire after 60 days | `make rebuild` |
+| `... not found. Create it with: uv run python scripts/make_sample.py` | sample file missing or empty | run that command (it rewrites the committed files byte for byte) |
+| `Ambiguous reference to catalog or schema` (DuckDB) | DuckDB file named like the dataset | refused since REQ-003; use another `VARIANCELENS_DUCKDB_PATH` |
+
+Not yet done on a real sandbox: no run is recorded (REQ-003 matrix row).
+
+## 9. `variancelens`: variance facts for a month
+
+`uv run python -m variancelens variance --month 2026-11` (optional
+`--metric BilledCost`, default from `VARIANCELENS_COST_METRIC`, and
+`--period-months 3` for period-over-period) runs the checks on the tables
+`make rebuild` built and prints the facts JSON: budget variance,
+month-over-month, drivers and findings per department, every figure labelled
+with its cost metric and currency. Thresholds: `config/variance_thresholds.yaml`.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| exit 2, nothing on stdout, a `[FAIL]` check in the log | a blocking check failed | section 2, then `make rebuild` |
+| exit 2, `ReconciliationError: reported total ... != staged total ...` | the report total differs from `stg_billing` by 0.01 or more (AC-REQ-006-3) | compare the layers in `mart_reconciliation` for that month; never send the figures |
+| exit 1, `no billing lines for <month>` | month not in the data | pick a month the data covers, or rebuild |
+| exit 1, `<month> has 2 billing currencies` | a second currency in the month | not supported until FX conversion exists; report per currency |
+| `availability.*.available: false` | no budget rows, no earlier month, or a partial month | not an error; the reason is in the facts |
+| `Unallocated` alert every month on the sample | tax lines match no allocation rule | expected on the sample (open decision); add a rule if tax should be allocated |
+| a `daily_spike` finding (REQ-010) | one department-day of usage is at least $40 and 4 standard deviations above its average day over the previous 28 calendar days (`config/variance_thresholds.yaml`, `daily_anomaly`) | `SELECT * FROM variancelens.mart_daily_anomalies WHERE department = '<department>' AND charge_date BETWEEN DATE '<28 days before>' AND DATE '<date>'` shows the day and its baseline; ask the budget owner what ran that day. The finding has no SQL driver, so the commentary says the cause needs their confirmation |
+| `availability.daily_anomalies.available: false` | no usage line covers one day or less in the month (monthly exports, or only fees and tax), or no day has 7 earlier days of daily usage (the first week of the data, or a one-day extract such as the 115 real GCP rows) | not an error: daily spikes cannot be judged from this data; the reason is in the facts and the report |
+| a spike expected but not reported | the day is under $40 or under 4 standard deviations, or the lines span more than a day, are not usage-based, or are corrections | check the day in `mart_daily_anomalies`; change the thresholds only with a `version` bump and the sample test (`tests/unit/test_daily_anomalies.py`) still passing |
+
+## 10. `variancelens`: report with AI commentary (data-only fallback)
+
+`uv run python -m variancelens report --month 2026-11` (`make demo` rebuilds
+first) runs the checks, builds the facts, asks `LLM_MODEL` (or `--model`) for
+commentary, verifies it, retries once with the problems as feedback, and
+writes `outputs/variancelens/report_<month>.md` and `.json`. Each run writes
+`runs/variancelens/run_<id>.json` and appends one line per LLM call to
+`runs/variancelens/llm_usage.jsonl`. A data-only report still exits 0: the
+SQL figures are correct, only the words are missing.
+
+**Symptom** (log and run file):
+
+```text
+WARNING variancelens.explain.verify:   F1: numbers.unallocated_cost = 277.87 but FACTS has 257.29
+WARNING variancelens.explain.verify:   F1: observed driver Google Cloud Quantum Annealer is not among this finding's drivers in FACTS; put unverified causes in 'hypotheses'
+WARNING variancelens.explain.verify:   F1.explanation: '$4,750.00' does not match any number in FACTS
+ERROR variancelens.report.monthly: ALERT VarianceLens 2026-11: AI commentary failed verification after 2 attempt(s); the report has data only. See docs/runbook.md section 10.
+```
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `failed verification after 2 attempt(s)` | the model wrote a figure not in the facts, a driver not in SQL, an unlabelled hypothesis, or skipped a finding | read `verification.problems` in the run file; the data-only report is correct and may be sent as is. Repeated failures: try another model or tighten the prompt (bump its `version`), then `make evals` |
+| `LLM cap reached, no call made: token cap ...` or `cost cap ...` | the run would pass `LLM_MAX_TOKENS_PER_RUN` or `LLM_MAX_COST_USD_PER_RUN` | data-only report is sent; raise the cap only after checking `llm_usage.jsonl` (a cap reached on a normal month means the facts or prompt grew) |
+| `call failed: ...` twice | provider error, timeout or missing API key | check the provider's key variable (`GEMINI_API_KEY`, ...) and status; rerun the report |
+| exit 2, no report written | a blocking check failed or the total does not reconcile | sections 2 and 9; never send a report from those tables |
+
+Alerts are logged at ERROR level and stored in the run file. Delivery to Slack
+or email is REQ-013 and not built yet: until then, whoever runs the report
+reads the run file.
+
+Drills (no network, no key):
+
+```bash
+uv run python -m variancelens report --month 2026-11 --model offline-flaky   # attempt 1 fails, retry verified
+uv run python -m variancelens report --month 2026-11 --model offline-faulty  # both fail: data only + alert
+LLM_MAX_TOKENS_PER_RUN=500 uv run python -m variancelens report --month 2026-11   # cap: no call, data only + alert
+uv run python -m variancelens evals                                            # every case in evals/cases/ passes
+```
+
+## 11. `variancelens`: department showback
+
+`uv run python -m variancelens showback --month 2026-11` (also run by
+`make demo`) runs the checks on the tables `make rebuild` built and writes
+`outputs/variancelens/showback_<month>.md` and `.json`: each department's
+direct, shared and total cost for EffectiveCost and BilledCost separately,
+and which shared services its shared cost came from. No model is called. The
+files carry no run id or timestamp, so a rerun on the same data overwrites
+them with identical bytes: rerunning a month is always safe. Scheduling is
+REQ-014 (not built for `variancelens` yet).
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| exit 2, no file written, a `[FAIL]` check in the log | a blocking check failed (often `cost_reconciliation` or `shared_breakdown_reconciles`) | section 2, then `make rebuild` |
+| exit 2, `reported total ... != staged total ...; no showback is produced` | the department total of a metric differs from `stg_billing` by 0.01 or more | compare the layers in `mart_reconciliation` for that month; never send the figures |
+| exit 1, `no billing lines for <month>` | month not in the data | pick a month the data covers, or rebuild |
+| a `Shared (not spread: ...)` row | no department had direct cost that month, so the pool could not be spread | not an error: the pool is shown as its own row and no breakdown is given |
+| a department disputes its shared cost | it cannot see why it received shared cost | the "Where each department's shared ... came from" table lists each pool service and the amount it received; the method is in `docs/data_dictionary.md` (`mart_shared_breakdown`) |
 
 ## Escalation
 

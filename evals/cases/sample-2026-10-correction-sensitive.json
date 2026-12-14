@@ -1,0 +1,251 @@
+{
+  "name": "sample-2026-10-correction-sensitive",
+  "description": "A month with a correction for an earlier period, and low thresholds: under-budget and month-over-month findings together.",
+  "synthetic": true,
+  "facts": {
+    "report_month": "2026-10",
+    "cost_metric": "EffectiveCost",
+    "currency": "USD",
+    "rules_version": "4",
+    "thresholds_version": "2-eval-sensitive",
+    "coverage": {
+      "first_charge_date": "2026-10-01",
+      "last_charge_date": "2026-10-31",
+      "line_count": 167,
+      "month_complete": true
+    },
+    "availability": {
+      "budget_variance": {
+        "available": true,
+        "reason": null
+      },
+      "month_over_month": {
+        "available": true,
+        "reason": null
+      },
+      "variance_drivers": {
+        "available": true,
+        "reason": null
+      },
+      "full_month": {
+        "available": true,
+        "reason": null
+      },
+      "daily_anomalies": {
+        "available": true,
+        "reason": null
+      }
+    },
+    "totals": {
+      "total_cost": "4226.86",
+      "corrections": "-40.00",
+      "current_period_cost": "4266.86",
+      "budgeted_departments_cost": "4014.49",
+      "budget": "4180.00",
+      "variance_amount": "-165.51",
+      "variance_pct": "-4.0",
+      "note": "department figures are rounded to cents one by one, so they can differ from the totals by a few cents"
+    },
+    "departments": [
+      {
+        "department": "Engineering",
+        "actual_cost": "1102.35",
+        "budget": "1160.00",
+        "variance_amount": "-57.65",
+        "variance_pct": "-5.0",
+        "prior_month_cost": "1082.78",
+        "mom_change_amount": "19.57",
+        "mom_change_pct": "1.8",
+        "correction_cost": "-40.00"
+      },
+      {
+        "department": "AI",
+        "actual_cost": "1401.59",
+        "budget": "1440.00",
+        "variance_amount": "-38.41",
+        "variance_pct": "-2.7",
+        "prior_month_cost": "1358.28",
+        "mom_change_amount": "43.31",
+        "mom_change_pct": "3.2",
+        "correction_cost": "0.00"
+      },
+      {
+        "department": "Data",
+        "actual_cost": "794.05",
+        "budget": "830.00",
+        "variance_amount": "-35.95",
+        "variance_pct": "-4.3",
+        "prior_month_cost": "747.53",
+        "mom_change_amount": "46.52",
+        "mom_change_pct": "6.2",
+        "correction_cost": "0.00"
+      },
+      {
+        "department": "SRE",
+        "actual_cost": "318.17",
+        "budget": "340.00",
+        "variance_amount": "-21.83",
+        "variance_pct": "-6.4",
+        "prior_month_cost": "313.90",
+        "mom_change_amount": "4.27",
+        "mom_change_pct": "1.4",
+        "correction_cost": "0.00"
+      },
+      {
+        "department": "Marketing",
+        "actual_cost": "398.33",
+        "budget": "410.00",
+        "variance_amount": "-11.67",
+        "variance_pct": "-2.8",
+        "prior_month_cost": "370.29",
+        "mom_change_amount": "28.04",
+        "mom_change_pct": "7.6",
+        "correction_cost": "0.00"
+      }
+    ],
+    "corrections": [
+      {
+        "department": "Engineering",
+        "amount": "-40.00"
+      }
+    ],
+    "unallocated": {
+      "cost": "252.38",
+      "share_pct": "6.0"
+    },
+    "findings": [
+      {
+        "kind": "unallocated",
+        "department": "Unallocated",
+        "severity": "alert",
+        "unallocated_cost": "252.38",
+        "unallocated_pct": "6.0",
+        "threshold_pct": "5.0",
+        "drivers": []
+      },
+      {
+        "kind": "under_budget",
+        "department": "Engineering",
+        "severity": "notable",
+        "actual_cost": "1102.35",
+        "budget": "1160.00",
+        "variance_amount": "-57.65",
+        "variance_pct": "-5.0",
+        "prior_month_cost": "1082.78",
+        "mom_change_amount": "19.57",
+        "mom_change_pct": "1.8",
+        "correction_cost": "-40.00",
+        "drivers": [
+          {
+            "provider": "Google Cloud",
+            "service": "Compute Engine",
+            "cost": "1068.40",
+            "prior_cost": "1050.35",
+            "change_amount": "18.05",
+            "change_pct": "1.7"
+          }
+        ]
+      },
+      {
+        "kind": "mom_swing",
+        "department": "AI",
+        "severity": "notable",
+        "actual_cost": "1401.59",
+        "budget": "1440.00",
+        "variance_amount": "-38.41",
+        "variance_pct": "-2.7",
+        "prior_month_cost": "1358.28",
+        "mom_change_amount": "43.31",
+        "mom_change_pct": "3.2",
+        "correction_cost": "0.00",
+        "drivers": [
+          {
+            "provider": "Google Cloud",
+            "service": "Vertex AI",
+            "cost": "1016.80",
+            "prior_cost": "977.60",
+            "change_amount": "39.20",
+            "change_pct": "4.0"
+          }
+        ]
+      },
+      {
+        "kind": "under_budget",
+        "department": "Data",
+        "severity": "notable",
+        "actual_cost": "794.05",
+        "budget": "830.00",
+        "variance_amount": "-35.95",
+        "variance_pct": "-4.3",
+        "prior_month_cost": "747.53",
+        "mom_change_amount": "46.52",
+        "mom_change_pct": "6.2",
+        "correction_cost": "0.00",
+        "drivers": [
+          {
+            "provider": "Google Cloud",
+            "service": "Cloud Storage",
+            "cost": "619.28",
+            "prior_cost": "587.44",
+            "change_amount": "31.84",
+            "change_pct": "5.4"
+          },
+          {
+            "provider": "Google Cloud",
+            "service": "BigQuery",
+            "cost": "149.40",
+            "prior_cost": "137.70",
+            "change_amount": "11.70",
+            "change_pct": "8.5"
+          }
+        ]
+      },
+      {
+        "kind": "mom_swing",
+        "department": "Marketing",
+        "severity": "notable",
+        "actual_cost": "398.33",
+        "budget": "410.00",
+        "variance_amount": "-11.67",
+        "variance_pct": "-2.8",
+        "prior_month_cost": "370.29",
+        "mom_change_amount": "28.04",
+        "mom_change_pct": "7.6",
+        "correction_cost": "0.00",
+        "drivers": [
+          {
+            "provider": "Google Cloud",
+            "service": "Cloud Run",
+            "cost": "385.60",
+            "prior_cost": "359.20",
+            "change_amount": "26.40",
+            "change_pct": "7.3"
+          }
+        ]
+      },
+      {
+        "kind": "under_budget",
+        "department": "SRE",
+        "severity": "notable",
+        "actual_cost": "318.17",
+        "budget": "340.00",
+        "variance_amount": "-21.83",
+        "variance_pct": "-6.4",
+        "prior_month_cost": "313.90",
+        "mom_change_amount": "4.27",
+        "mom_change_pct": "1.4",
+        "correction_cost": "0.00",
+        "drivers": [
+          {
+            "provider": "Google Cloud",
+            "service": "Compute Engine",
+            "cost": "308.00",
+            "prior_cost": "304.50",
+            "change_amount": "3.50",
+            "change_pct": "1.1"
+          }
+        ]
+      }
+    ]
+  }
+}

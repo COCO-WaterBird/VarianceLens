@@ -3,7 +3,7 @@
 
 LINT_PATHS = src/variancelens tests/unit
 
-.PHONY: setup lint test rebuild demo
+.PHONY: setup lint test rebuild demo evals
 
 setup:
 	uv sync
@@ -16,10 +16,16 @@ lint:
 test:
 	uv run pytest -q --ignore=tests/integration
 
+# Rebuild every table from data/sample/ in the configured warehouse (VARIANCELENS_BACKEND, GCP_PROJECT_ID, BQ_DATASET).
 rebuild:
-	@echo "make rebuild is not implemented yet (REQ-003, REQ-004): it will rebuild every table from data/sample/." >&2
-	@exit 1
+	uv run python -m variancelens rebuild
 
+# Rebuild, then write the 2026-11 report with verified commentary (LLM_MODEL; offline by default) and the showback.
 demo:
-	@echo "make demo is not implemented yet (REQ-012): it will rebuild and write a verified report." >&2
-	@exit 1
+	uv run python -m variancelens rebuild
+	uv run python -m variancelens report --month 2026-11
+	uv run python -m variancelens showback --month 2026-11
+
+# Score the commentary model (LLM_MODEL) on every case in evals/cases/.
+evals:
+	uv run python -m variancelens evals

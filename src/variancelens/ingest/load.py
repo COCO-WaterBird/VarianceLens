@@ -26,7 +26,7 @@ from pathlib import Path
 import pyarrow as pa
 
 from ..config import ROOT, SAMPLE_COMMAND, SAMPLE_DIR
-from ..warehouse import DuckDBWarehouse
+from ..warehouse import Warehouse
 
 DATA_SOURCE = "sample"
 
@@ -200,7 +200,7 @@ def _manifest(prepared: list[_Prepared], loaded_at: datetime) -> pa.Table:
 
 
 def load_sample(
-    wh: DuckDBWarehouse, sample_dir: Path = SAMPLE_DIR, *, loaded_at: datetime | None = None
+    wh: Warehouse, sample_dir: Path = SAMPLE_DIR, *, loaded_at: datetime | None = None
 ) -> list[LoadedTable]:
     """Replace every raw table with the files in ``sample_dir`` and write the load manifest.
 

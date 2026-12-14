@@ -278,7 +278,7 @@ recommendation below; only designs and specification rules are used.
 | Complexity | S |
 | Dependencies | G-09 |
 | Priority | P1 |
-| Acceptance criteria | TODO (M2) |
+| Acceptance criteria | AC-REQ-008-2 (built 2026-12-13 as `mart_shared_breakdown`, per pool service; one pool until G-09) |
 | Required tests | breakdown sums to `shared_allocated` |
 | Licence | Apache-2.0 (design only) |
 | BigQuery sandbox | compatible |

@@ -105,7 +105,7 @@ rebuild.
 |---|---|
 | Business objective | every figure traceable to versioned SQL |
 | Current gap | money in FLOAT64 (G-07); code lives in `finops_reporter` |
-| Proposed implementation | port the model registry and marts; dialect type `{{ MONEY }}` = `NUMERIC` / `DECIMAL(38, 9)`; `Decimal` at Python boundaries |
+| Proposed implementation | port the model registry and marts; dialect type `{{ MONEY }}` = `NUMERIC` / `DECIMAL(38, 9)`; `Decimal` at Python boundaries. As built (2026-12-13): registry plus the pre-allocation `mart_cost_monthly`; department marts come with REQ-007, which also proves AC-REQ-004-2 |
 | Files affected | `sql/marts/*`, `src/variancelens/transform/models.py`, `src/variancelens/warehouse.py`, `tests/unit/test_models.py` |
 | Dependencies | M1-2, M1-3 |
 | Acceptance criteria | AC-REQ-004-1..3 |
@@ -135,7 +135,7 @@ rebuild.
 |---|---|
 | Business objective | finance can trust that nothing is lost or counted twice |
 | Current gap | EffectiveCost only; no report-total check |
-| Proposed implementation | reconciliation per metric (BilledCost and EffectiveCost separately, never summed): raw -> staged -> allocated -> department -> report, within 0.01 |
+| Proposed implementation | reconciliation per metric (BilledCost and EffectiveCost separately, never summed): raw -> staged -> allocated -> department -> report, within 0.01. As built (2026-12-13): `mart_reconciliation` (one row per layer, source, month, currency and metric) and check 11 over the layers that exist (raw, staged, `mart_cost_monthly`); REQ-007 adds the allocated and department layers (done), REQ-009 the report total (done, checked in `variance.find_variances`) |
 | Files affected | `sql/checks/05_allocation_reconciles.sql` (ported, extended), new report-total check, `tests/unit/test_reconcile.py` |
 | Dependencies | M1-4 (allocation join comes in M1-7; the check is extended there) |
 | Acceptance criteria | AC-REQ-006-1..3 |
@@ -150,7 +150,7 @@ rebuild.
 |---|---|
 | Business objective | every dollar has an owner department |
 | Current gap | code in `finops_reporter`; no guard that all financial cases run (G-12) |
-| Proposed implementation | port YAML rules -> SQL CASE, rule name and version per line, proportional shared pool, Unallocated kept; collected-case count test |
+| Proposed implementation | port YAML rules -> SQL CASE, rule name and version per line, proportional shared pool, Unallocated kept; collected-case count test. As built (2026-12-13): the committed rules file is reused unchanged (version 4); `mart_cost_allocated` is one row per staged line; `mart_department_monthly` spreads the pool per month, currency and cost metric (BilledCost and EffectiveCost separately); the allocated and department layers joined `mart_reconciliation`; budget coverage check ported; the pandas reference oracle was not ported (hand-calculated tests instead) |
 | Files affected | `src/variancelens/transform/allocate.py`, `config/allocation_rules.yaml`, `sql/marts/mart_cost_allocated.sql`, `sql/marts/mart_department_monthly.sql`, `tests/unit/test_allocate.py` |
 | Dependencies | M1-4, M1-6 |
 | Acceptance criteria | AC-REQ-007-1..4 |
@@ -165,7 +165,7 @@ rebuild.
 |---|---|
 | Business objective | leadership sees where spend differs from plan and why |
 | Current gap | metric hard-coded and not named; MoM skips missing months; corrections counted as current (G-06, G-11) |
-| Proposed implementation | setting `cost_metric` (default EffectiveCost) named on every figure; month spine so a missing month gives $0.00 prior; ChargeClass Correction excluded from variance and shown separately; budget and period-over-period variance with drivers and thresholds |
+| Proposed implementation | setting `cost_metric` (default EffectiveCost) named on every figure; month spine so a missing month gives $0.00 prior; ChargeClass Correction excluded from variance and shown separately; budget and period-over-period variance with drivers and thresholds. As built (2026-12-13): MoM lives in `mart_budget_variance` (no separate `mart_mom`); period-over-period runs as parameterised queries in `sql/variancelens/analysis/` (any window length, not stored); thresholds in a new `config/variance_thresholds.yaml` (version 1) because `config/thresholds.yaml` is still read by `finops_reporter` and is scaled for its 12-month demo; the report total is checked against the staged total in `variance.find_variances` (AC-REQ-006-3, exit 2 on failure); sample budgets regenerated to include GCP native and shared cost, so only the injected Marketing overrun is flagged; command `python -m variancelens variance` prints the facts JSON (no report yet: REQ-012) |
 | Files affected | `sql/marts/mart_budget_variance.sql`, `mart_mom.sql`, `mart_variance_drivers.sql`, `src/variancelens/variance/`, `config/thresholds.yaml` (version bump), `tests/unit/test_variance.py` |
 | Dependencies | M1-7 |
 | Acceptance criteria | AC-REQ-009-1..4 |
@@ -180,7 +180,7 @@ rebuild.
 |---|---|
 | Business objective | plain-English commentary finance can send without rechecking numbers |
 | Current gap | hypotheses not labelled separately; no `evals/` |
-| Proposed implementation | port prompt, caps, verification, retry and fallback; facts gain `drivers` (observed) vs `hypotheses` (unverified) fields; first `evals/` cases run offline |
+| Proposed implementation | port prompt, caps, verification, retry and fallback; facts gain `drivers` (observed) vs `hypotheses` (unverified) fields; first `evals/` cases run offline. As built (2026-12-13): a new prompt `prompts/variancelens_commentary.md` (1.0.0) instead of a version bump of `variance_summary.md`, which `finops_reporter` still reads with the old shape; the commentary (not the facts) carries `observed_drivers` and `hypotheses`; identifier fields in the facts are refused in code; five eval cases are SQL facts from the sample (`scripts/make_eval_cases.py`); alerts are logged and kept in the run file (delivery is REQ-013); the usage log is `runs/variancelens/llm_usage.jsonl`, no warehouse table yet (C-07); `make demo` and `make evals` added |
 | Files affected | `src/variancelens/explain/`, `prompts/variance_summary.md` (version bump), `evals/`, `tests/unit/test_summarize.py`, `tests/unit/test_verify.py` |
 | Dependencies | M1-8 |
 | Acceptance criteria | AC-REQ-012-1..4, AC-NFR-003-1..4 |
@@ -196,8 +196,8 @@ report end to end on the sandbox.
 
 | # | REQ | Main work | Gap items | Complexity |
 |---|---|---|---|---|
-| 1 | REQ-008 Showback Reporting | department direct / shared / total per metric; shared breakdown | G-10 | S |
-| 2 | REQ-010 Anomaly Detection | calendar-day baseline over a date spine | (first-draft VAR-05) | M |
+| 1 | REQ-008 Showback Reporting | department direct / shared / total per metric; shared breakdown. As built (2026-12-13): `mart_shared_breakdown` per pool service (one pool, so the breakdown is by service), check 13, command `python -m variancelens showback` (both metrics in one file, no LLM, deterministic output); scheduling left to REQ-014 | G-10 | S |
+| 2 | REQ-010 Anomaly Detection | calendar-day baseline over a date spine. As built (2026-12-14): `mart_daily_anomalies` over a day spine (dialect helpers `day_spine`, `seconds_between`), daily usage lines only, thresholds in `config/variance_thresholds.yaml` version 2; spikes are findings of kind `daily_spike` in the variance facts and report (prompt 1.1.0, eval cases regenerated); no service drivers or alerts yet | (first-draft VAR-05) | M |
 | 3 | REQ-011 AI/LLM Spend Analysis | AI services in the bill plus own LLM usage mart | none | M |
 | 4 | REQ-020 API & JSON Integration | documented JSON shapes for facts, report and run log | G-14 | S |
 | 5 | REQ-013 Stakeholder Notifications | Slack, email, dry run, owner per finding, cross-run dedupe | G-16 | M |

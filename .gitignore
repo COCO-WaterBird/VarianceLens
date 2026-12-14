@@ -24,6 +24,8 @@ data/raw/
 data/synthetic/*.parquet
 data/warehouse.duckdb
 data/warehouse.duckdb.wal
+data/*.duckdb
+data/*.duckdb.wal
 
 # Run outputs (uploaded as GitHub Actions artifacts instead)
 outputs/

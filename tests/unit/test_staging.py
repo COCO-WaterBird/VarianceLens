@@ -252,8 +252,11 @@ def test_service_provider_name_wins_over_provider_name_ac_req_002_3(sample_copy:
 
 
 def test_sample_passes_every_cost_semantics_check_ac_req_002_4(wh: DuckDBWarehouse) -> None:
-    """AC-REQ-002-4: the data/sample/ record types pass every check."""
-    results = run_checks(wh)
+    """AC-REQ-002-4: the data/sample/ record types pass every cost-semantics check.
+
+    Only staging is built here; checks that read marts (REQ-005, REQ-006) are tested with them.
+    """
+    results = run_checks(wh)[: len(CHECK_NAMES)]
     assert [r.check_name for r in results] == CHECK_NAMES
     assert all(r.passed for r in results), [r for r in results if not r.passed]
     assert blocking_failures(results) == []

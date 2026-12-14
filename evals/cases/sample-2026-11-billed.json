@@ -1,0 +1,158 @@
+{
+  "name": "sample-2026-11-billed",
+  "description": "The same month in BilledCost: figures and the metric named in the commentary change.",
+  "synthetic": true,
+  "facts": {
+    "report_month": "2026-11",
+    "cost_metric": "BilledCost",
+    "currency": "USD",
+    "rules_version": "4",
+    "thresholds_version": "2",
+    "coverage": {
+      "first_charge_date": "2026-11-01",
+      "last_charge_date": "2026-11-30",
+      "line_count": 166,
+      "month_complete": true
+    },
+    "availability": {
+      "budget_variance": {
+        "available": true,
+        "reason": null
+      },
+      "month_over_month": {
+        "available": true,
+        "reason": null
+      },
+      "variance_drivers": {
+        "available": true,
+        "reason": null
+      },
+      "full_month": {
+        "available": true,
+        "reason": null
+      },
+      "daily_anomalies": {
+        "available": true,
+        "reason": null
+      }
+    },
+    "totals": {
+      "total_cost": "4449.17",
+      "corrections": "0.00",
+      "current_period_cost": "4449.17",
+      "budgeted_departments_cost": "4191.89",
+      "budget": "4180.00",
+      "variance_amount": "11.89",
+      "variance_pct": "0.3",
+      "note": "department figures are rounded to cents one by one, so they can differ from the totals by a few cents"
+    },
+    "departments": [
+      {
+        "department": "Marketing",
+        "actual_cost": "627.26",
+        "budget": "410.00",
+        "variance_amount": "217.26",
+        "variance_pct": "53.0",
+        "prior_month_cost": "398.33",
+        "mom_change_amount": "228.93",
+        "mom_change_pct": "57.5",
+        "correction_cost": "0.00"
+      },
+      {
+        "department": "AI",
+        "actual_cost": "1348.18",
+        "budget": "1440.00",
+        "variance_amount": "-91.82",
+        "variance_pct": "-6.4",
+        "prior_month_cost": "1401.59",
+        "mom_change_amount": "-53.41",
+        "mom_change_pct": "-3.8",
+        "correction_cost": "0.00"
+      },
+      {
+        "department": "Engineering",
+        "actual_cost": "1074.50",
+        "budget": "1160.00",
+        "variance_amount": "-85.50",
+        "variance_pct": "-7.4",
+        "prior_month_cost": "1102.35",
+        "mom_change_amount": "-27.85",
+        "mom_change_pct": "-2.5",
+        "correction_cost": "0.00"
+      },
+      {
+        "department": "Data",
+        "actual_cost": "787.65",
+        "budget": "830.00",
+        "variance_amount": "-42.35",
+        "variance_pct": "-5.1",
+        "prior_month_cost": "794.05",
+        "mom_change_amount": "-6.40",
+        "mom_change_pct": "-0.8",
+        "correction_cost": "0.00"
+      },
+      {
+        "department": "SRE",
+        "actual_cost": "354.30",
+        "budget": "340.00",
+        "variance_amount": "14.30",
+        "variance_pct": "4.2",
+        "prior_month_cost": "318.17",
+        "mom_change_amount": "36.13",
+        "mom_change_pct": "11.4",
+        "correction_cost": "0.00"
+      }
+    ],
+    "corrections": [],
+    "unallocated": {
+      "cost": "257.29",
+      "share_pct": "5.8"
+    },
+    "findings": [
+      {
+        "kind": "unallocated",
+        "department": "Unallocated",
+        "severity": "alert",
+        "unallocated_cost": "257.29",
+        "unallocated_pct": "5.8",
+        "threshold_pct": "5.0",
+        "drivers": []
+      },
+      {
+        "kind": "over_budget",
+        "department": "Marketing",
+        "severity": "alert",
+        "actual_cost": "627.26",
+        "budget": "410.00",
+        "variance_amount": "217.26",
+        "variance_pct": "53.0",
+        "prior_month_cost": "398.33",
+        "mom_change_amount": "228.93",
+        "mom_change_pct": "57.5",
+        "correction_cost": "0.00",
+        "drivers": [
+          {
+            "provider": "Google Cloud",
+            "service": "Cloud Run",
+            "cost": "610.80",
+            "prior_cost": "385.60",
+            "change_amount": "225.20",
+            "change_pct": "58.4"
+          }
+        ]
+      },
+      {
+        "kind": "daily_spike",
+        "department": "SRE",
+        "severity": "alert",
+        "date": "2026-11-18",
+        "day_cost": "57.00",
+        "baseline_mean": "9.96",
+        "baseline_days": 28,
+        "excess_cost": "47.04",
+        "z_score": "48.92",
+        "drivers": []
+      }
+    ]
+  }
+}

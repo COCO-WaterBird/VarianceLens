@@ -188,9 +188,58 @@ no BigQuery credentials, network or API key (decision 4).
 
 ## P1: Milestone 2 (stubs)
 
-* **AC-REQ-008** Showback Reporting: TODO.
-* **AC-REQ-010** Anomaly Detection: TODO (include the calendar-day baseline,
-  first-draft VAR-05).
+### REQ-008 Recurring Showback Reporting
+
+Written 2026-12-13, before Milestone 2 work started. Scheduling the report
+is REQ-014; here "recurring" means one command that can be rerun for any
+month with the same result.
+
+* **AC-REQ-008-1** Given a month with a shared pool of $90 and direct costs
+  of $100, $200 and $300, then the showback lists each department's direct,
+  shared and total cost ($115, $230, $345) and share of the month, for
+  BilledCost and EffectiveCost as separate tables, each naming its metric;
+  where the two metrics differ, each is spread on its own direct costs (by
+  hand).
+* **AC-REQ-008-2** Given a shared pool made of two services ($60 and $30),
+  then each receiving department sees the amount it received from each
+  service ($10 and $5, $20 and $10, $30 and $15), and these sum to its
+  shared cost within 0.01; a breakdown row that no longer sums fails the
+  `shared_breakdown_reconciles` check (`error`).
+* **AC-REQ-008-3** Unallocated cost is its own row with its share of the
+  month and no shared cost; a pool nobody can receive stays as its own row;
+  the showback grand total equals the staged total within 0.01 for each
+  metric, otherwise no file is written and the command exits 2.
+* **AC-REQ-008-4** `python -m variancelens showback --month YYYY-MM` writes
+  `showback_<month>.md` and `.json`; running it twice gives byte-identical
+  files; the files name the month, currency, metric and rules version, label
+  synthetic data, and contain no account, resource or line IDs or tags.
+
+### REQ-010 Cost Anomaly Detection
+
+Written 2026-12-14, before the work started. Daily spikes per department;
+the rules and thresholds live in `config/variance_thresholds.yaml`.
+
+* **AC-REQ-010-1** (first-draft VAR-05) Given a department with cost on day
+  1, nothing for 40 days, then a spike, then the spike's baseline covers only
+  the 28 calendar days before it, every one of them 0.00 (not day 1): days
+  without usage are rows of 0.00, not missing rows.
+* **AC-REQ-010-2** A department-day is flagged only when it has at least 7
+  baseline days, is $40 or more above the baseline mean, and has a z-score of
+  4 or more (a flat baseline counts as infinite). By hand: after 28 days of
+  9 and 11, a day of 60 is flagged (excess 50.00, z-score 49.10) and a day of
+  45 is not (excess 35); after 28 days of 0 and 100, a day of 150 is not
+  (z-score 1.96); a day of 100 after 5 days of 10 is not; a month where no
+  day has 7 baseline days reports the analysis as unavailable, with the reason.
+* **AC-REQ-010-3** Only daily usage counts: a purchase, a usage line covering
+  the whole month and a correction for an earlier period, each placed on a
+  day, add nothing to that day's cost and raise no spike. BilledCost and
+  EffectiveCost are evaluated separately, each named.
+* **AC-REQ-010-4** On the sample, the injected SRE spike on 2026-11-18 is the
+  only daily spike in 2026-08..2026-11 (day $57.00, baseline mean $9.96,
+  excess $47.04, z-score 48.92); it is a finding of kind `daily_spike` with
+  its date, rendered in the report, and the offline commentary for it passes
+  verification and the eval cases.
+
 * **AC-REQ-011** AI/LLM Spend Analysis: TODO.
 * **AC-REQ-013** Stakeholder Notifications: TODO.
 * **AC-REQ-014** Workflow Automation: TODO.
