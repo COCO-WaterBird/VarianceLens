@@ -218,7 +218,9 @@ def test_rebuild_twice_gives_identical_tables_and_totals(
     # mart_reconciliation: (2 sources + ALL) x 4 months x 4 layers x 2 metrics + department 4 x 2 = 104.
     # mart_budget_variance: the same 4 x 2 x 6. mart_variance_drivers: 3 months with a prior month x 2 metrics x
     # 10 department-services (AI 2, Data 2, Engineering 1, Marketing 1, SRE 1, Shared 1, Unallocated 2).
+    # mart_shared_breakdown: 4 months x 2 metrics x 5 receiving departments x 1 pool service = 40.
     assert summary["tables"] == {
+        "mart_shared_breakdown": 40,
         "mart_budget_variance": 48,
         "mart_variance_drivers": 60,
         "mart_cost_allocated": 663,

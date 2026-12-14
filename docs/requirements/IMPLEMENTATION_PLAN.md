@@ -196,7 +196,7 @@ report end to end on the sandbox.
 
 | # | REQ | Main work | Gap items | Complexity |
 |---|---|---|---|---|
-| 1 | REQ-008 Showback Reporting | department direct / shared / total per metric; shared breakdown | G-10 | S |
+| 1 | REQ-008 Showback Reporting | department direct / shared / total per metric; shared breakdown. As built (2026-12-13): `mart_shared_breakdown` per pool service (one pool, so the breakdown is by service), check 13, command `python -m variancelens showback` (both metrics in one file, no LLM, deterministic output); scheduling left to REQ-014 | G-10 | S |
 | 2 | REQ-010 Anomaly Detection | calendar-day baseline over a date spine | (first-draft VAR-05) | M |
 | 3 | REQ-011 AI/LLM Spend Analysis | AI services in the bill plus own LLM usage mart | none | M |
 | 4 | REQ-020 API & JSON Integration | documented JSON shapes for facts, report and run log | G-14 | S |

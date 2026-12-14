@@ -20,10 +20,11 @@ test:
 rebuild:
 	uv run python -m variancelens rebuild
 
-# Rebuild, then write the 2026-11 report with verified commentary (LLM_MODEL; offline by default).
+# Rebuild, then write the 2026-11 report with verified commentary (LLM_MODEL; offline by default) and the showback.
 demo:
 	uv run python -m variancelens rebuild
 	uv run python -m variancelens report --month 2026-11
+	uv run python -m variancelens showback --month 2026-11
 
 # Score the commentary model (LLM_MODEL) on every case in evals/cases/.
 evals:

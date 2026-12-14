@@ -188,7 +188,32 @@ no BigQuery credentials, network or API key (decision 4).
 
 ## P1: Milestone 2 (stubs)
 
-* **AC-REQ-008** Showback Reporting: TODO.
+### REQ-008 Recurring Showback Reporting
+
+Written 2026-12-13, before Milestone 2 work started. Scheduling the report
+is REQ-014; here "recurring" means one command that can be rerun for any
+month with the same result.
+
+* **AC-REQ-008-1** Given a month with a shared pool of $90 and direct costs
+  of $100, $200 and $300, then the showback lists each department's direct,
+  shared and total cost ($115, $230, $345) and share of the month, for
+  BilledCost and EffectiveCost as separate tables, each naming its metric;
+  where the two metrics differ, each is spread on its own direct costs (by
+  hand).
+* **AC-REQ-008-2** Given a shared pool made of two services ($60 and $30),
+  then each receiving department sees the amount it received from each
+  service ($10 and $5, $20 and $10, $30 and $15), and these sum to its
+  shared cost within 0.01; a breakdown row that no longer sums fails the
+  `shared_breakdown_reconciles` check (`error`).
+* **AC-REQ-008-3** Unallocated cost is its own row with its share of the
+  month and no shared cost; a pool nobody can receive stays as its own row;
+  the showback grand total equals the staged total within 0.01 for each
+  metric, otherwise no file is written and the command exits 2.
+* **AC-REQ-008-4** `python -m variancelens showback --month YYYY-MM` writes
+  `showback_<month>.md` and `.json`; running it twice gives byte-identical
+  files; the files name the month, currency, metric and rules version, label
+  synthetic data, and contain no account, resource or line IDs or tags.
+
 * **AC-REQ-010** Anomaly Detection: TODO (include the calendar-day baseline,
   first-draft VAR-05).
 * **AC-REQ-011** AI/LLM Spend Analysis: TODO.
