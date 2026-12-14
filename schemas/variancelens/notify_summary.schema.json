@@ -8,7 +8,7 @@
   "additionalProperties": false,
   "properties": {
     "schema": { "const": "notify_summary" },
-    "schema_version": { "const": "1.0" },
+    "schema_version": { "const": "1.1" },
     "report_month": { "$ref": "urn:variancelens:schema:common#/$defs/month" },
     "mode": { "enum": ["dry_run", "delivery"] },
     "report_status": { "enum": ["verified", "fallback"] },
@@ -32,7 +32,11 @@
         "properties": {
           "channel": { "enum": ["slack", "email"] },
           "result": { "enum": ["sent", "skipped_already_sent", "failed"] },
-          "error": { "type": ["string", "null"] }
+          "error": { "type": ["string", "null"] },
+          "attempts": {
+            "description": "Delivery attempts made (1.1, REQ-016): 0 when skipped, up to retry.max_attempts in config/delivery.yaml.",
+            "$ref": "urn:variancelens:schema:common#/$defs/count"
+          }
         }
       }
     }

@@ -25,6 +25,7 @@ from ..config import OUTPUTS_DIR, RUNS_DIR, Settings
 from ..explain.commentary import facts_for_llm, load_prompt, make_offline_writer
 from ..explain.llm import LLMClient, UsageTracker, is_offline
 from ..explain.verify import produce_verified_commentary
+from ..files import write_files_atomic
 from ..schemas import stamp
 from ..variance.analysis import find_variances
 from ..warehouse import Warehouse
@@ -89,32 +90,29 @@ def build_report(
     if outcome.status != "verified":
         alerts.append(f"VarianceLens {month}: {outcome.reason}. See docs/runbook.md section 10.")
 
-    out_dir.mkdir(parents=True, exist_ok=True)
     markdown_path = out_dir / f"report_{month}.md"
     json_path = out_dir / f"report_{month}.json"
-    markdown_path.write_text(
-        render_markdown(facts, outcome.commentary, outcome.status, outcome.reason, model, prompt.version),
-        encoding="utf-8",
-    )
     verification = outcome.verification.as_dict() if outcome.verification else None
-    json_path.write_text(
-        json.dumps(
-            stamp(
-                "report",
-                {
-                    "run_id": run_id,
-                    "status": outcome.status,
-                    "model": model,
-                    "prompt": {"name": prompt.name, "version": prompt.version},
-                    "verification": verification,
-                    "facts": facts,
-                    "commentary": outcome.commentary,
-                },
+    report_json = stamp(
+        "report",
+        {
+            "run_id": run_id,
+            "status": outcome.status,
+            "model": model,
+            "prompt": {"name": prompt.name, "version": prompt.version},
+            "verification": verification,
+            "facts": facts,
+            "commentary": outcome.commentary,
+        },
+    )
+    # Both files or neither (REQ-016): a failed write keeps the previous report pair.
+    write_files_atomic(
+        {
+            markdown_path: render_markdown(
+                facts, outcome.commentary, outcome.status, outcome.reason, model, prompt.version
             ),
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
+            json_path: json.dumps(report_json, indent=2) + "\n",
+        }
     )
     usage_path = runs_dir / "llm_usage.jsonl"
     tracker.write_jsonl(usage_path)
@@ -134,6 +132,5 @@ def build_report(
         alerts=alerts,
         verification=verification,
     )
-    runs_dir.mkdir(parents=True, exist_ok=True)
-    (runs_dir / f"run_{run_id}.json").write_text(json.dumps(run.as_dict(), indent=2) + "\n", encoding="utf-8")
+    write_files_atomic({runs_dir / f"run_{run_id}.json": json.dumps(run.as_dict(), indent=2) + "\n"})
     return run

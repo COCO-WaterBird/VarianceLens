@@ -92,6 +92,20 @@ def render_model(wh: Warehouse, model: Model) -> str:
     return wh.render(model.path, **model.context(wh))
 
 
+def require_tables(wh: Warehouse, models: tuple[Model, ...] = MODELS) -> None:
+    """Fail fast, with one actionable error, when the raw or model tables are missing (REQ-016).
+
+    Without this, an empty or expired warehouse (BigQuery sandbox tables last
+    60 days) makes every check fail to run and reads as a data-quality block,
+    which points the on-call person at the data instead of at ``make rebuild``.
+    """
+    present = set(wh.table_names())
+    missing = [name for name in (*RAW_TABLES, *(m.name for m in models)) if name not in present]
+    if missing:
+        shown = ", ".join(missing[:3]) + (f" and {len(missing) - 3} more" if len(missing) > 3 else "")
+        raise LookupError(f"{len(missing)} warehouse table(s) missing in dataset {wh.dataset}: {shown}")
+
+
 def build_models(wh: Warehouse, models: tuple[Model, ...] = MODELS) -> list[str]:
     """Create or replace every model in order; returns the table names built."""
     for model in models:

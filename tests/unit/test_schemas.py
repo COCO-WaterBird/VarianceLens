@@ -46,7 +46,8 @@ FINGERPRINTS = {
     "rebuild_summary": ("1.0", "13d352ef97e067af3ffb9e7ade94cc62c7394fb44e7937c7db0b79e9c35758a3"),
     "evals_summary": ("1.0", "bed1096f94283800eab9410b28a20ed0c0464fb1e13a49855694d438d63c3065"),
     "llm_usage_record": ("1.0", "f1667add0062d56cb19d72ec656403e891599dca6b1eefa6478c568686bb3444"),
-    "notify_summary": ("1.0", "8a2b47985197af496b604df79cf11f2a8323d5b23060f65f2f14d6db7c63f69f"),
+    # 1.1: optional channel attempts (REQ-016)
+    "notify_summary": ("1.1", "a2e083d9141b1a46756872404b0fe8d718f11b4c1283fcce73f5ad59195fb93e"),
     "notification": ("1.0", "e99b0afbdefd32a0589d88a45f7496e548050270818774b990ff96ae5bdc7bdd"),
 }
 
@@ -137,7 +138,7 @@ def test_every_document_has_a_valid_schema_ac_req_020_1() -> None:
         assert schema["$id"] == f"urn:variancelens:schema:{name}"
     for name in DOCUMENTS:
         assert load_schema(name)["properties"]["schema"] == {"const": name}
-        assert schema_version(name) == "1.0"
+        assert schema_version(name) == FINGERPRINTS[name][0]
     with pytest.raises(ValueError, match="unknown schema"):
         schema_path("facts")
 
@@ -147,7 +148,7 @@ def test_each_output_names_its_schema_ac_req_020_1(outputs: dict[str, Any], labe
     """AC-REQ-020-1: every document a command writes or prints starts with schema and schema_version."""
     document = outputs[label]
     assert list(document)[:2] == ["schema", "schema_version"] or label == "rebuild"  # rebuild sorts its keys
-    assert (document["schema"], document["schema_version"]) == (SCHEMA_OF[label], "1.0")
+    assert (document["schema"], document["schema_version"]) == (SCHEMA_OF[label], FINGERPRINTS[SCHEMA_OF[label]][0])
 
 
 def test_usage_log_lines_name_their_schema_ac_req_020_1(outputs: dict[str, Any]) -> None:
