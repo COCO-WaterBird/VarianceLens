@@ -272,7 +272,48 @@ Learning`) and VarianceLens's own LLM calls (the usage log).
 * **AC-REQ-015** Workflow Monitoring: TODO.
 * **AC-REQ-016** Error Handling & Recovery: TODO.
 * **AC-REQ-018** Looker Studio Integration: TODO.
-* **AC-REQ-020** API & JSON Integration: TODO.
+
+### REQ-020 API and JSON Integration (written 2026-12-14)
+
+Scope: the JSON documents of the `variancelens` package get documented,
+versioned contracts. An HTTP API is out of scope (files and stdout only).
+
+* **AC-REQ-020-1** Every JSON document a `variancelens` command writes or
+  prints names its contract in two leading fields, `schema` and
+  `schema_version`. This covers the variance facts, the report file, the run
+  record (file and `report` stdout), the showback file, `ai-spend`, the rebuild
+  summary, the evals summary and each usage-log line. For each one a JSON
+  Schema (Draft 2020-12) lives in `schemas/variancelens/<schema>.schema.json`,
+  with shared definitions in `common.schema.json`. Each schema is itself
+  valid and declares its version as the `const` of `schema_version`.
+* **AC-REQ-020-2** The real outputs on the sample validate against their
+  schema. These include the fallback report (status `fallback`, commentary
+  null), a period comparison that is and one that is not available, the
+  first month (no month-over-month), and AI spend with no AI lines and no
+  usage log. Breaking the contract fails validation:
+  * money as a JSON number or with three decimal places;
+  * a missing required field;
+  * an unknown field in SQL-produced facts (such as an account or resource ID);
+  * a metric other than BilledCost or EffectiveCost;
+  * a finding without its id in the facts sent to the model;
+  * a verified report without commentary;
+  * an unlabelled hypothesis;
+  * a wrong version or a missing stamp.
+
+  The commentary schema promises only what `explain/verify.py` enforces, so
+  every verified commentary validates.
+* **AC-REQ-020-3** Versions are kept honest:
+  * The code stamps the version read from the schema file, never a literal.
+  * A test records each schema file's version and SHA-256, so a schema change
+    without a version change fails.
+  * Policy: a new optional field is a minor bump; a removed, renamed or
+    retyped field is a major bump.
+  * Usage-log lines written before REQ-020 (no stamp) still validate as 1.0.
+    A line with only one of the two stamp fields does not validate.
+* **AC-REQ-020-4** Stamping does not change what the model sees. The facts
+  and messages sent to the model carry no schema fields, and the eval cases
+  are unchanged. The report's facts equal the printed variance facts plus
+  the data source and finding ids. A showback rerun is still byte-identical.
 
 ## P2: Milestone 3 (stubs)
 

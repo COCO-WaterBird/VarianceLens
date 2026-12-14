@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:variancelens:schema:showback",
+  "title": "Department showback file (outputs/variancelens/showback_<month>.json)",
+  "description": "Written by `showback --month`: direct, shared and total cost per department, one section per cost metric (never added together), and where each department's shared cost came from. No run id or timestamp: a rerun on the same data is byte-identical.",
+  "type": "object",
+  "required": ["schema", "schema_version", "report", "report_month", "currency", "rules_version", "data_source", "metrics"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "showback" },
+    "schema_version": { "const": "1.0" },
+    "report": { "const": "showback" },
+    "report_month": { "$ref": "urn:variancelens:schema:common#/$defs/month" },
+    "currency": { "$ref": "urn:variancelens:schema:common#/$defs/currency" },
+    "rules_version": { "type": "string" },
+    "data_source": { "$ref": "urn:variancelens:schema:common#/$defs/data_source" },
+    "metrics": { "type": "array", "items": { "$ref": "#/$defs/metric_section" } }
+  },
+  "$defs": {
+    "department": {
+      "type": "object",
+      "required": ["department", "lines", "direct_cost", "shared_cost", "total_cost", "share_pct"],
+      "additionalProperties": false,
+      "properties": {
+        "department": { "type": "string" },
+        "lines": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+        "direct_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money" },
+        "shared_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money" },
+        "total_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money" },
+        "share_pct": { "$ref": "urn:variancelens:schema:common#/$defs/pct_or_null" }
+      }
+    },
+    "metric_section": {
+      "type": "object",
+      "required": [
+        "cost_metric",
+        "metric_meaning",
+        "totals",
+        "departments",
+        "unallocated",
+        "unspread_shared_pool",
+        "shared_pool_services",
+        "shared_breakdown"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cost_metric": { "$ref": "urn:variancelens:schema:common#/$defs/cost_metric" },
+        "metric_meaning": { "type": "string" },
+        "totals": {
+          "type": "object",
+          "required": ["direct_cost", "shared_cost", "total_cost", "lines"],
+          "additionalProperties": false,
+          "properties": {
+            "direct_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money_or_null" },
+            "shared_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money_or_null" },
+            "total_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money_or_null" },
+            "lines": { "$ref": "urn:variancelens:schema:common#/$defs/count" }
+          }
+        },
+        "departments": { "type": "array", "items": { "$ref": "#/$defs/department" } },
+        "unallocated": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/department" }] },
+        "unspread_shared_pool": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/department" }] },
+        "shared_pool_services": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["provider", "service", "lines", "cost"],
+            "additionalProperties": false,
+            "properties": {
+              "provider": { "type": "string" },
+              "service": { "type": "string" },
+              "lines": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+              "cost": { "$ref": "urn:variancelens:schema:common#/$defs/money" }
+            }
+          }
+        },
+        "shared_breakdown": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["department", "provider", "service", "amount"],
+            "additionalProperties": false,
+            "properties": {
+              "department": { "type": "string" },
+              "provider": { "type": "string" },
+              "service": { "type": "string" },
+              "amount": { "$ref": "urn:variancelens:schema:common#/$defs/money" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

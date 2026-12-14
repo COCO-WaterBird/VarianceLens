@@ -54,6 +54,7 @@ from .ingest.llm_usage import load_llm_usage
 from .ingest.load import load_sample
 from .report.monthly import build_report
 from .report.showback import write_showback
+from .schemas import stamp
 from .transform.models import build_models
 from .transform.quality import CheckResult, blocking_failures, run_checks
 from .variance.ai_spend import ai_spend
@@ -82,7 +83,7 @@ class RebuildSummary:
     def as_json(self) -> str:
         data = asdict(self)
         data["blocked"] = self.blocked
-        return json.dumps(data, indent=2, sort_keys=True)
+        return json.dumps(stamp("rebuild_summary", data), indent=2, sort_keys=True)
 
 
 def _money(value: Decimal | None) -> str:
@@ -204,7 +205,7 @@ def _variance(wh: Warehouse, month: str, metric: str, period_months: int | None)
         return EXIT_ERROR
     finally:
         wh.close()
-    print(to_json(facts))
+    print(to_json(stamp("variance_facts", facts)))
     return EXIT_OK
 
 
@@ -271,7 +272,7 @@ def _ai_spend(wh: Warehouse, month: str, metric: str, usage_log: Path) -> int:
         return EXIT_ERROR
     finally:
         wh.close()
-    print(to_json(facts))
+    print(to_json(stamp("ai_spend", facts)))
     return EXIT_OK
 
 
@@ -281,7 +282,7 @@ def _evals(model: str, settings: Settings) -> int:
     except Exception as exc:
         log.error("evals failed: %s", exc)
         return EXIT_ERROR
-    print(json.dumps(summary, indent=2))
+    print(json.dumps(stamp("evals_summary", summary), indent=2))
     if summary["passed"] != summary["cases"]:
         log.error("%d of %d eval cases failed", summary["cases"] - summary["passed"], summary["cases"])
         return EXIT_ERROR

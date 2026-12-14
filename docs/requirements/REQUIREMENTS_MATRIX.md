@@ -85,6 +85,16 @@ Vertex AI, 30 lines, all AI department), 21.9% of the month, prior month
 measured in tokens"); own LLM usage unavailable for 2026-11 because the
 logged calls were made in December (month of the call, UTC). The report
 reran with `raw_llm_usage` loaded and still verified 34 of 34.
+E19 (2026-12-14, REQ-020) `uv run pytest -q` -> 411 passed, 1 skipped
+(49 in `tests/unit/test_schemas.py`), `make lint` clean. `make demo`
+(DuckDB, offline model) exit 0: the rebuild summary, run record, report
+file and showback file each carry `schema` / `schema_version` 1.0, and the
+report verified on attempt 1 (34 of 34 numbers). `make evals`: 5 of 5 cases
+passed with eval cases unchanged; its summary is stamped `evals_summary` 1.0.
+A showback rerun kept the same SHA-256 (`073eb063...`). `ai-spend --month
+2026-11` loaded a usage log mixing pre-REQ-020 unstamped lines with stamped
+ones (exit 0). `uv lock` resolved 93 packages: jsonschema was already
+installed through LiteLLM.
 
 ## Matrix
 
@@ -107,7 +117,7 @@ reran with `raw_llm_usage` loaded and still verified 34 of 34.
 | REQ-015 | Workflow Monitoring | Status, failures, freshness, metrics | P1 | In Progress | `pipeline.py` (`runs/run_<id>.json`), `notify.send_alert`, check 06 | none | AC-REQ-015 (TODO) | E2-E5 run logs written | no per-step status or duration; freshness only via month completeness | OpenOps, OpenCost | Per-step run log |
 | REQ-016 | Error Handling and Recovery | Logging, retries, duplicate prevention, recovery | P1 | In Progress | `pipeline.py`, `verify.py`, `llm_usage.py`, `docs/runbook.md` | `tests/test_known_anomalies.py::test_pipeline_end_to_end`, `tests/test_verify.py` | AC-REQ-016 (TODO) | E4, E5 drills | no delivery retry; no notification dedupe; no resume from a step | OpenOps | Delivery retry policy, dedupe |
 | REQ-018 | Looker Studio Integration | Reporting-ready datasets | P1 | Implemented | `sql/marts/*`, `docs/looker_studio.md` | none | AC-REQ-018 (TODO) | none (no dashboard) | dashboard not built; marts on DuckDB only | none | After BigQuery run |
-| REQ-020 | API and JSON Integration | Structured integrations (JSON) | P1 | In Progress | `pipeline.py` (`report_<month>.json`, `run_<id>.json`) | none for shape | AC-REQ-020 (TODO) | E2, E3 JSON files | no documented or versioned JSON schema; no API | OpenOps | JSON schema files and tests |
+| REQ-020 | API and JSON Integration | Structured integrations (JSON) | P1 | Implemented | `schemas/variancelens/*.schema.json` (8 documents + `common`), `src/variancelens/schemas.py` (`stamp`, `validator`), stamping in `pipeline.py`, `report/monthly.py`, `report/showback.py`, `explain/llm.py`; `jsonschema` in the dev group | `tests/unit/test_schemas.py` | AC-REQ-020-1..4 | E19: every AC-REQ-020 test passes on DuckDB. AC-1: 9 schema files, each valid Draft 2020-12; 14 real outputs (and each usage-log line) start with `schema` / `schema_version` 1.0. AC-2: those outputs validate, including the fallback report, an unavailable period comparison, the first month and AI spend with no AI lines or log; 11 contract breaks fail, among them money as a number, an account id in the facts, an unlabelled hypothesis and a wrong version; a minimal verified commentary validates. AC-3: version and SHA-256 recorded per file; the stamp comes from the file; unstamped log lines validate as 1.0. AC-4: model facts, messages and eval cases carry no stamp; report facts = printed facts + data source + ids | not run on BigQuery, so not Verified (no warehouse step changed); no HTTP API (files and stdout only); the schemas are checked in tests, not at runtime, so a producer bug is caught in CI rather than before writing; the `showback` stdout (two paths) and the eval case files have no schema; old `finops_reporter` JSON unchanged | OpenOps | Sandbox run; runtime validation before delivery (REQ-013); per-step run record (G-14, REQ-015) as `run` 1.1 |
 | REQ-017 | Cost Forecasting | Baseline forecasts | P2 | Not Started | none | none | AC-REQ-017 (TODO) | grep finds no forecast code | everything | FOCUS use cases | Milestone 3 |
 | REQ-019 | Cloudability-format Data Import | Cloudability CSV import; no live API | P2 | Not Started | none | none | AC-REQ-019 (TODO) | none | everything | OpenOps (Cloudability block, reference only) | Milestone 3 |
 | NFR-001 | Unit and Integration Testing | Unit tests without BigQuery; integration manual | NFR | In Progress | `tests/`, `tests/unit/`, `.github/workflows/ci.yml` | 11 files | AC-NFR-001-1..3 | E1 | `tests/integration/` empty; `evals/` added with REQ-012 (offline only) | OpenCost (test patterns) | Each REQ adds AC-cited tests |
