@@ -1,0 +1,16 @@
+# Retry policy for delivery steps (REQ-016, OPS-04): Slack webhook posts
+# and SMTP email, for both `notify` and the alerts of `report`.
+#
+# Only transient failures are retried: timeouts, refused or dropped
+# connections, HTTP 429 and 5xx, SMTP 4xx replies. Permanent failures (other
+# HTTP 4xx, SMTP authentication or 5xx) fail at once: retrying cannot fix
+# them. The wait before attempt n+1 is base_delay_seconds * 2^(n-1), or the
+# server's Retry-After when given, never more than max_delay_seconds.
+#
+# Bump `version` whenever a value changes.
+version: 1
+
+retry:
+  max_attempts: 3          # including the first attempt
+  base_delay_seconds: 1
+  max_delay_seconds: 30

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -44,6 +44,11 @@ OUTPUTS_DIR = ROOT / "outputs" / "variancelens"
 RUNS_DIR = ROOT / "runs" / "variancelens"
 # JSON output contracts (REQ-020): one JSON Schema per document VarianceLens writes or prints.
 SCHEMAS_DIR = ROOT / "schemas" / "variancelens"
+# Notifications (REQ-013): budget owner per department; delivered messages are logged to skip repeats.
+OWNERS_FILE = ROOT / "config" / "owners.yaml"
+SENT_LOG_NAME = "notifications.jsonl"
+# Retry policy for delivery steps (REQ-016).
+DELIVERY_FILE = ROOT / "config" / "delivery.yaml"
 # Deterministic local writers: no network, no key, no cost (CI, demos, failure drills).
 OFFLINE_MODELS = ("offline", "offline-flaky", "offline-faulty")
 
@@ -65,6 +70,21 @@ class Settings:
     llm_max_tokens_per_run: int = 20000
     llm_max_cost_usd_per_run: Decimal = Decimal("0.50")
     llm_max_output_tokens: int = 1500
+    # Notifications (REQ-013). Nothing set = dry run. Same variable names as finops_reporter, so one .env
+    # serves both. Webhook URLs and the SMTP password are secrets: kept out of repr, logs and files.
+    slack_webhook_url: str | None = field(default=None, repr=False)
+    alert_slack_webhook_url: str | None = field(default=None, repr=False)
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: str | None = field(default=None, repr=False)
+    email_from: str | None = None
+    email_to: str | None = None
+
+    @property
+    def secrets(self) -> tuple[str, ...]:
+        """Values that must never appear in a message, log line or file."""
+        return tuple(s for s in (self.slack_webhook_url, self.alert_slack_webhook_url, self.smtp_password) if s)
 
     def __post_init__(self) -> None:
         if self.backend not in BACKENDS:
@@ -107,6 +127,14 @@ class Settings:
             llm_max_tokens_per_run=_int(get("LLM_MAX_TOKENS_PER_RUN"), 20000, "LLM_MAX_TOKENS_PER_RUN"),
             llm_max_cost_usd_per_run=_decimal(get("LLM_MAX_COST_USD_PER_RUN"), "0.50", "LLM_MAX_COST_USD_PER_RUN"),
             llm_max_output_tokens=_int(get("LLM_MAX_OUTPUT_TOKENS"), 1500, "LLM_MAX_OUTPUT_TOKENS"),
+            slack_webhook_url=get("SLACK_WEBHOOK_URL"),
+            alert_slack_webhook_url=get("ALERT_SLACK_WEBHOOK_URL"),
+            smtp_host=get("SMTP_HOST"),
+            smtp_port=_int(get("SMTP_PORT"), 587, "SMTP_PORT"),
+            smtp_user=get("SMTP_USER"),
+            smtp_password=get("SMTP_PASSWORD"),
+            email_from=get("EMAIL_FROM"),
+            email_to=get("EMAIL_TO"),
         )
 
 

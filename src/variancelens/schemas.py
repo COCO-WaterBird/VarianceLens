@@ -30,6 +30,8 @@ DOCUMENTS = (
     "rebuild_summary",
     "evals_summary",
     "llm_usage_record",
+    "notify_summary",
+    "notification",
 )
 SHARED = "common"
 

@@ -25,6 +25,7 @@ from typing import Any
 
 from ..config import COST_METRICS, OUTPUTS_DIR
 from ..explain.commentary import METRIC_MEANING
+from ..files import write_files_atomic
 from ..schemas import stamp
 from ..variance.analysis import money, month_currency, pct, reconcile_report_total
 from ..warehouse import Warehouse
@@ -209,9 +210,9 @@ def _render_metric(s: dict[str, Any]) -> list[str]:
 def write_showback(wh: Warehouse, month: str, out_dir: Path = OUTPUTS_DIR, synthetic: bool = True) -> ShowbackFiles:
     """Build the showback (reconciled first) and write ``showback_<month>.md`` and ``.json``."""
     facts = showback_facts(wh, month, synthetic=synthetic)
-    out_dir.mkdir(parents=True, exist_ok=True)
     markdown_path = out_dir / f"showback_{month}.md"
     json_path = out_dir / f"showback_{month}.json"
-    markdown_path.write_text(render_showback(facts), encoding="utf-8")
-    json_path.write_text(json.dumps(stamp("showback", facts), indent=2) + "\n", encoding="utf-8")
+    write_files_atomic(  # both files or neither (REQ-016)
+        {markdown_path: render_showback(facts), json_path: json.dumps(stamp("showback", facts), indent=2) + "\n"}
+    )
     return ShowbackFiles(markdown_path, json_path)

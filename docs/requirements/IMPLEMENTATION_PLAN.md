@@ -289,8 +289,8 @@ Order: reports before delivery, delivery before automation.
 | 2 | REQ-010 Anomaly Detection | calendar-day baseline (fixes the 28-row window) |
 | 3 | REQ-011 AI/LLM Spend Analysis | AI services in the bill plus own LLM usage mart. As built: `mart_ai_spend` (FOCUS AI category, tokens only for `token`/`tokens` units) and `ai-spend` JSON command with the usage log loaded into `raw_llm_usage`; not yet in the monthly report |
 | 4 | REQ-020 API & JSON Integration | documented JSON shapes for facts, report and run log. As built: JSON Schema per document in `schemas/variancelens/`, `schema` / `schema_version` stamped on every output, versions fingerprinted in tests; no HTTP API |
-| 5 | REQ-013 Stakeholder Notifications | Slack, email, dry run, owner per finding |
-| 6 | REQ-016 Error Handling & Recovery | exceptions, exit codes, alerts, safe rerun |
+| 5 | REQ-013 Stakeholder Notifications | Slack, email, dry run, owner per finding. As built: `notify` command reading `report_<month>.json`, owners in `config/owners.yaml`, outbox file on a dry run, sent log `notifications.jsonl` against repeats (G-16), alerts of `report` delivered, secrets redacted; retries left to REQ-016 |
+| 6 | REQ-016 Error Handling & Recovery | exceptions, exit codes, alerts, safe rerun. As built: retry policy `config/delivery.yaml` (transient vs permanent errors, backoff, Retry-After) for `notify` and alerts, `attempts` in `notify_summary` 1.1; outputs written atomically (`variancelens.files`); missing tables fail fast with `make rebuild` instead of a data-quality block; runbook section 14 recovery procedure. No resume from a step (REQ-015) |
 | 7 | REQ-015 Workflow Monitoring | per-step run log; daily checks-only run |
 | 8 | REQ-014 Workflow Automation | weekly GitHub Actions schedule, manual dispatch, Workload Identity Federation |
 | 9 | REQ-018 Looker Studio Integration | marts and build sheet |
