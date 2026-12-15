@@ -114,6 +114,40 @@ no BigQuery credentials, network or API key (decision 4).
 * **AC-REQ-007-4** Given a rule with an unknown department or field, then
   loading the rules raises `RuleError` naming the rule.
 
+Sharing modes and several pools (G-09, written 2026-12-14). The committed
+rules file keeps its single proportional pool, so the sample's figures do
+not change.
+
+* **AC-REQ-007-5** Given two pools in `shared_costs.pools`, `Platform`
+  ($90, `proportional_to_direct`) and `Office` ($30, `even`), and direct
+  costs of $100, $200 and $300:
+  * the departments receive $15 + $10, $30 + $10 and $45 + $10, so $25,
+    $40 and $55 (by hand);
+  * no pool keeps a row;
+  * each department's breakdown rows name the pool and its method.
+
+  The shorthand `pool` / `method` still gives one proportional pool.
+* **AC-REQ-007-6** Only a department with positive direct cost in the
+  month and metric receives shared cost. Given direct costs of $100, $200
+  and -$50 (net credits), then:
+  * a $90 proportional pool gives $30 and $60;
+  * a $30 even pool gives $15 and $15;
+  * the department with -$50 receives nothing.
+
+  A pool with no receiving department stays as its own row.
+* **AC-REQ-007-7** The check `shared_pools_distributed` (error) fails when
+  a pool's cost, per month, currency and metric, differs by 0.01 or more
+  from what was spread plus what stayed unspread. The `observed` value
+  names the pool.
+* **AC-REQ-007-8** `RuleError` is raised for:
+  * an unknown method;
+  * a pool named twice;
+  * a pool named like a department or the unallocated label;
+  * `pool` used together with `pools`;
+  * an empty `pools` list.
+
+  Rules may assign lines to any declared pool.
+
 ### REQ-009 Variance Analysis
 
 * **AC-REQ-009-1** Given actual $1,150 and budget $1,000, then variance is

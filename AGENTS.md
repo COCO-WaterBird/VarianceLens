@@ -262,6 +262,25 @@ same file: `variancelens.transform.allocate` also validates it (its
 `RuleError` names the rule), so run `pytest tests/unit/test_allocation.py`
 too.
 
+#### Shared pools (`variancelens` only, G-09)
+
+`shared_costs` declares one pool (`pool` / `method`, the committed file's
+form) or several:
+
+```yaml
+shared_costs:
+  pools:
+    - {name: Platform, method: proportional_to_direct}   # by direct cost
+    - {name: Office, method: even}                       # same amount per department
+```
+
+- Rules assign lines to a pool by its name.
+- Every pool needs an owner in `config/owners.yaml`.
+- Only departments with positive direct cost receive a pool.
+
+The old `finops_reporter` reads only `pool`, so it refuses rules that use a
+second pool. Run `pytest tests/unit/test_sharing_modes.py`.
+
 ### Adding a data-quality check
 
 Create `sql/checks/NN_<name>.sql` (next free number). It returns exactly one row:

@@ -216,7 +216,7 @@ def test_invalid_rules_raise_rule_error_naming_the_rule_ac_req_007_4(change, mes
 def test_committed_rules_file_loads() -> None:
     rules = load_rules()
     assert rules.version == "4"
-    assert rules.pool == "Shared" and rules.unallocated == "Unallocated"
+    assert rules.pool_names == ("Shared",) and rules.unallocated == "Unallocated"
     assert {"AI", "Data", "Engineering", "Marketing", "SRE"} <= set(rules.departments)
 
 

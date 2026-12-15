@@ -38,9 +38,9 @@ VIEWS = {
         "line_count", "cost", "baseline_days", "trailing_mean", "excess_cost", "z_score", "is_spike",
     ],
     "rpt_shared_breakdown": [
-        "month_start", "billing_month", "billing_currency", "cost_metric", "department", "pool_provider_name",
-        "pool_service_name", "pool_line_count", "pool_service_cost", "department_direct_cost", "allocation_base",
-        "shared_amount",
+        "month_start", "billing_month", "billing_currency", "cost_metric", "department", "pool", "pool_method",
+        "pool_provider_name", "pool_service_name", "pool_line_count", "pool_service_cost", "department_direct_cost",
+        "allocation_weight", "allocation_base", "shared_amount",
     ],
     "rpt_ai_spend": [
         "month_start", "billing_month", "billing_currency", "cost_metric", "provider_name", "service_name",
@@ -54,7 +54,7 @@ VIEWS = {
 MONEY_COLUMNS = {
     "direct_cost", "shared_allocated", "total_cost", "correction_cost", "actual_cost", "budget", "variance_amount",
     "prior_month_cost", "mom_change_amount", "cost", "trailing_mean", "excess_cost", "pool_service_cost",
-    "department_direct_cost", "allocation_base", "shared_amount",
+    "department_direct_cost", "allocation_weight", "allocation_base", "shared_amount",
 }  # fmt: skip
 
 

@@ -255,7 +255,7 @@ recommendation below; only designs and specification rules are used.
 | Complexity | M |
 | Dependencies | REQ-007 ported |
 | Priority | P1 |
-| Acceptance criteria | TODO (M2, first draft had hand-calculated cases) |
+| Acceptance criteria | AC-REQ-007-5..8 (built 2026-12-15 in `variancelens`: `shared_costs.pools`, methods `proportional_to_direct` and `even`, `mart_shared_pools`, check `shared_pools_distributed`; negative weights excluded explicitly, not silently zeroed) |
 | Required tests | hand-calculated per mode; conservation within 0.01 |
 | Licence | Apache-2.0 (design only) |
 | BigQuery sandbox | CTAS; compatible |

@@ -2,6 +2,17 @@
 
 One line per change or fix. Newest first.
 
+## 2026-12-15
+
+- REQ-007 (G-09): several shared pools and sharing modes in `variancelens`. `shared_costs.pools` lists pools, each spread `proportional_to_direct` or `even`; the `pool` / `method` shorthand still means one pool, and the committed `config/allocation_rules.yaml` is unchanged, so every sample figure is unchanged.
+  - Only departments with positive direct cost receive shared cost; previously a department with net credits would have received a negative share.
+  - New mart `mart_shared_pools` gives each pool's cost, receivers and allocation base per month and metric.
+  - `mart_shared_breakdown` and `rpt_shared_breakdown` gain `pool`, `pool_method` and `allocation_weight`.
+  - New error check `shared_pools_distributed` fails, naming the pool, when a pool is not fully spread or kept.
+  - The showback names each pool and its method; showback schema 1.1 adds `pool`, `method` and `unspread_shared_pools`.
+  - Every pool needs an owner in `config/owners.yaml`.
+  - Acceptance criteria AC-REQ-007-5..8 written [REQ-007].
+
 ## 2026-12-14
 
 - REQ-018: Looker Studio reporting views. Six read-only views in `sql/variancelens/reporting/`, built by `make rebuild` after the marts:
