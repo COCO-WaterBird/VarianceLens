@@ -59,7 +59,7 @@ import json
 import logging
 import sys
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -76,7 +76,7 @@ from .schemas import stamp
 from .transform.models import build_models, require_tables
 from .transform.quality import CheckResult, blocking_failures, run_checks
 from .variance.ai_spend import ai_spend
-from .variance.analysis import ReconciliationError, find_variances, period_over_period, to_json
+from .variance.analysis import ReconciliationError, find_variances, period_over_period, shift_month, to_json
 from .warehouse import Warehouse, connect
 
 log = logging.getLogger(__name__)
@@ -132,7 +132,8 @@ def rebuild(wh: Warehouse, sample_dir: Path = SAMPLE_DIR) -> RebuildSummary:
     return RebuildSummary(type(wh).__name__, wh.dataset, tables, totals, checks)
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """The command line; the workflow tests check every command a workflow runs against it."""
     parser = argparse.ArgumentParser(prog="python -m variancelens", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     rebuild_cmd = sub.add_parser("rebuild", help="rebuild every table from data/sample/ and run the checks")
@@ -169,8 +170,22 @@ def main(argv: list[str] | None = None) -> int:
         "status", help="print the month's workflow status: last run of each step, sources, checks (changes nothing)"
     )
     status_cmd.add_argument("--month", required=True, help="billing month, YYYY-MM")
+    month_cmd = sub.add_parser(
+        "month", help="print the month a scheduled run works on: the previous calendar month or the latest in the data"
+    )
+    month_cmd.add_argument(
+        "--pick",
+        choices=("previous", "latest"),
+        required=True,
+        help="previous: the calendar month before today (UTC), for the month-end close; "
+        "latest: the latest billing month in the warehouse, for the weekly month-to-date run",
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO, format="%(levelname)s %(name)s: %(message)s"
     )
@@ -180,6 +195,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "status":  # reads only: not recorded in the step log
         return _status(args.month)
+    if args.command == "month":  # reads only: not recorded either
+        return _month(args.pick)
     return _recorded(args)
 
 
@@ -421,6 +438,37 @@ def _status(month: str) -> int:
     if status["next_action"]:
         log.info("next: %s", status["next_action"])
     return status["exit_code"]
+
+
+def previous_month(today: date) -> str:
+    """The calendar month before ``today``: the month a close on the 3rd reports."""
+    return shift_month(f"{today.year:04d}-{today.month:02d}", -1)
+
+
+def _month(pick: str) -> int:
+    """Print one month (``YYYY-MM``) for a scheduled run (REQ-014); exit 1 when there is none."""
+    if pick == "previous":
+        print(previous_month(datetime.now(UTC).date()))
+        return EXIT_OK
+    try:
+        settings = Settings.from_env()
+        wh = connect(settings)
+    except Exception as exc:
+        log.error("cannot read the warehouse settings or connect: %s", exc)
+        return EXIT_ERROR
+    try:
+        require_tables(wh)
+        latest = wh.query(f"SELECT MAX(billing_month) FROM {wh.table('stg_billing')}")[0][0]
+    except Exception as exc:
+        log.error("latest billing month unknown: %s (run `make rebuild` first if tables are missing)", exc)
+        return EXIT_ERROR
+    finally:
+        wh.close()
+    if latest is None:
+        log.error("latest billing month unknown: stg_billing has no lines (check data/sample/, then `make rebuild`)")
+        return EXIT_ERROR
+    print(latest)
+    return EXIT_OK
 
 
 if __name__ == "__main__":

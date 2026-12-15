@@ -525,6 +525,71 @@ The run's own step record is missing when the step log could not be written
 (warning `step log steps.jsonl not written`); the command's exit code is not
 affected.
 
+## 16. `variancelens`: the scheduled workflow
+
+`.github/workflows/variancelens.yml` (REQ-014) runs three schedules (UTC):
+
+| Schedule | Mode | Month | Steps after `rebuild` |
+|---|---|---|---|
+| daily 13:00 | `status` | latest in the data | `status` |
+| Mondays 14:00 | `weekly` | latest in the data (month to date) | `report`, `showback`, `notify`, `status` |
+| 3rd of the month 15:00 | `close` | the previous calendar month | `report`, `showback`, `notify`, `status` |
+
+The month comes from `python -m variancelens month --pick latest|previous`.
+`status` runs even after a failed step. Its JSON is
+`outputs/variancelens/status_<month>.json`, and its problems and next action
+appear in the run's summary page. Every run uploads `outputs/variancelens/`
+and `runs/variancelens/` as the artifact `variancelens-<mode>-<run id>`
+(90 days).
+
+**Setup** (repository Settings > Secrets and variables > Actions):
+
+| Name | Kind | Needed for |
+|---|---|---|
+| `VARIANCELENS_BACKEND` | variable | `bigquery` to use the sandbox; unset = a throwaway DuckDB file, rebuilt each run |
+| `GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, `GCP_SERVICE_ACCOUNT` (`BQ_DATASET`, `BQ_LOCATION` optional) | variables | `bigquery` (`scripts/setup_gcp_wif.sh`) |
+| `LLM_MODEL`, `LLM_MAX_TOKENS_PER_RUN`, `LLM_MAX_COST_USD_PER_RUN` | variables | a real model; unset = `offline` |
+| `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | secrets | that model's provider |
+| `SLACK_WEBHOOK_URL`, `ALERT_SLACK_WEBHOOK_URL`, `SMTP_PASSWORD` | secrets | delivery and alerts; unset = dry run (outbox in the artifact) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `EMAIL_FROM`, `EMAIL_TO` | variables | email |
+
+With nothing set, every run works: DuckDB, offline model, dry-run
+notification. Nothing is sent.
+
+**Run by hand** (also to rerun a failed schedule):
+
+```bash
+gh workflow run variancelens.yml -f mode=status
+gh workflow run variancelens.yml -f mode=close -f month=2026-11
+gh workflow run variancelens.yml -f mode=weekly -f model=offline
+```
+
+**Logs between runs.** A runner starts empty, so two logs travel between runs
+in the Actions cache: the delivery log `notifications.jsonl`, which stops a
+report being sent twice, and the step log `steps.jsonl`, which feeds
+`status`. Each run restores the newest copy and saves a new one. GitHub
+evicts caches unused for 7 days or above 10 GB per repository. After an
+eviction both logs start empty, so the next `weekly` or `close` run sends the
+month's report again (once), and `status` sees only that run. The artifacts
+keep every copy.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| no scheduled run at all | schedules run only from the default branch; GitHub also disables them after 60 days without repository activity (public repositories) | merge to `main`; re-enable the workflow on the Actions page |
+| a run starts minutes late | GitHub delays scheduled runs under load | nothing; dispatch by hand when it matters |
+| `Authenticate to Google Cloud` fails: `must specify exactly one of "workload_identity_provider" or "credentials_json"` | `VARIANCELENS_BACKEND=bigquery` but the WIF variables are not set | set `GCP_WIF_PROVIDER` and `GCP_SERVICE_ACCOUNT`, or unset the backend |
+| `Choose month` fails: `latest billing month unknown` | the rebuild failed before staging existed | read the `Rebuild` step (sections 1, 8) |
+| `Choose month` fails: `not a month (YYYY-MM)` | a dispatched `month` input is malformed | dispatch again with `YYYY-MM` |
+| `Rebuild` or `Report` exit 2, summary "NOT healthy" | a blocking check (section 2) | fix the data in `data/sample/`, then dispatch again |
+| `Notify` fails, others green | a channel failed after its retries (section 13) | dispatch the same mode and month again: only the failed channel is sent |
+| a stakeholder got the same report twice | the log cache was evicted (see above), or the report changed | check `facts_sha256` in the artifact's `notifications.jsonl` |
+| Slack "VarianceLens alert: scheduled workflow failed (mode)" | a step failed before a command could alert by itself (install, sign-in, rebuild) | open the run link in the message |
+
+The old `monthly_report.yml` (`finops_reporter`) has no schedule since
+2026-12-14. It ran daily and failed at sign-in, and with WIF set up it would
+have reported the same month a second time. Run it only by hand
+(`gh workflow run monthly_report.yml`).
+
 ## Escalation
 
 Data questions -> FinOps data owner. Allocation disputes -> the budget owner

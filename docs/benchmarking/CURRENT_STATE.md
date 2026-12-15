@@ -133,7 +133,8 @@ Not migrated in this phase.
 | C-06 | `docs/development_plan.md` named an employer, a job requisition and interview preparation | **resolved 2026-12-13**: rewritten as a neutral project plan (capability mapping and design points; technical content unchanged) |
 | C-07 | Append-only log tables expire in the sandbox | REQ-015/REQ-012: also write LLM usage and run summaries as JSON files uploaded as Actions artifacts (already partly done: `runs/llm_usage.jsonl`); treat the tables as a 60-day window |
 | C-08 | Existing CI jobs and `monthly_report.yml` use pip | Milestone 1: switch to `uv sync` once `finops_reporter` is ported |
-| C-09 | Delivery cadence monthly (P1 asks for weekly) | REQ-014: add a weekly month-to-date run; keep the monthly close report |
+| C-09 | Delivery cadence monthly (P1 asks for weekly) | REQ-014: add a weekly month-to-date run; keep the monthly close report. **Resolved 2026-12-14** in `variancelens.yml` (daily status, Monday month-to-date, close on the 3rd) |
+| C-10 | Two scheduled pipelines would report the same month twice; `monthly_report.yml` failed daily at sign-in (no WIF variables set) | **Decided 2026-12-14 (owner)**: `monthly_report.yml` runs only by hand; remove it when `finops_reporter` is retired. `variancelens.yml` uses `VARIANCELENS_BACKEND` (DuckDB until set to `bigquery`) |
 
 ## 7. Coverage summary
 

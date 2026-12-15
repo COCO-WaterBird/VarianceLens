@@ -139,6 +139,7 @@ uv run python -m variancelens variance --month 2026-11     # variancelens: varia
 uv run python -m variancelens report --month 2026-11 --model offline-faulty   # variancelens: report with verified AI commentary, or data only + alert (offline | offline-flaky | offline-faulty | LiteLLM name)
 uv run python -m variancelens showback --month 2026-11     # variancelens: department showback (direct / shared / total per metric, shared breakdown); exit 2 if a check or a total fails
 uv run python -m variancelens ai-spend --month 2026-11     # variancelens: AI services in the bill + own LLM usage (estimated USD), JSON on stdout (--metric, --usage-log); exit 2 if a check fails
+uv run python -m variancelens month --pick latest          # variancelens: the month a scheduled run uses (previous = month before today, latest = in the data)
 uv run python -m variancelens status --month 2026-11       # variancelens: workflow status (last run of each step, sources, checks, next action); changes nothing; exit 1 / 2 when unhealthy
 uv run python -m variancelens notify --month 2026-11       # variancelens: report notification to Slack / email with an owner per finding; dry run (outbox_<month>.json) when none configured; skips a report already sent (--force-send); exit 1 if a channel fails
 make demo                                                  # variancelens: rebuild + report + showback for 2026-11 (LLM_MODEL, offline by default)
@@ -229,7 +230,7 @@ BigQuery SQL with sqlglot.
 * `scripts/` - data download, synthesis, export, validator, failure simulation, GCP setup
 * `tests/` - pytest suite
 * `docs/` - architecture, runbook, data dictionary, Looker Studio build sheet, development plan (Chinese)
-* `.github/workflows/` - `ci.yml` (tests, pipeline, focus-validator), `monthly_report.yml` (daily checks, monthly report)
+* `.github/workflows/` - `ci.yml` (tests, pipeline, focus-validator), `variancelens.yml` (daily status, weekly and month-end reports), `monthly_report.yml` (old pipeline, manual only)
 
 ## Making Code Changes
 
@@ -336,8 +337,9 @@ Record the new version and SHA-256 in `FINGERPRINTS` in
 
 Add a field to `Settings` in `config.py` and read it in `Settings.from_env()`.
 Add the variable name to `.env.example` (empty value if secret). When the
-monthly workflow needs it, pass it in `.github/workflows/monthly_report.yml`
-from `vars` (non-secret) or `secrets`.
+scheduled workflow needs it, pass it in `.github/workflows/variancelens.yml`
+from `vars` (non-secret) or `secrets`, through `env` only (never `${{ }}` inside a
+`run:` script); `tests/unit/test_workflows.py` checks the workflow.
 
 ### Adding a failure drill
 
@@ -516,9 +518,11 @@ No linter or formatter is configured. Match the surrounding code.
 5. Export a FOCUS CSV and run `focus-validator` in a separate virtualenv.
 6. Upload `outputs/` and `runs/` as an artifact.
 
-`.github/workflows/monthly_report.yml` runs daily (checks only) and on the 3rd
-of each month (full report) against BigQuery. Mirror the CI steps locally when
-validating a change end to end.
+`.github/workflows/variancelens.yml` runs `status` daily, a month-to-date
+report every Monday and the month-end close on the 3rd (runbook section 16),
+on BigQuery when the repository variable `VARIANCELENS_BACKEND` is `bigquery`,
+else on a throwaway DuckDB file. `monthly_report.yml` (old pipeline) runs only
+by hand. Mirror the CI steps locally when validating a change end to end.
 
 ## Known Pitfalls
 

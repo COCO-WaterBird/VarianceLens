@@ -1,0 +1,203 @@
+name: variancelens
+
+# Scheduled runs of the variancelens package (REQ-014). Every run rebuilds all
+# tables from data/sample/ first: BigQuery sandbox tables expire after 60 days.
+#   daily   13:00 UTC  status: checks, source coverage, next action (no report)
+#   Monday  14:00 UTC  weekly: month-to-date report, showback, notification
+#   3rd     15:00 UTC  close: the previous month's report, showback, notification
+# The warehouse is the repository variable VARIANCELENS_BACKEND: bigquery (needs
+# GCP_PROJECT_ID, GCP_WIF_PROVIDER, GCP_SERVICE_ACCOUNT) or, when unset, a
+# throwaway DuckDB file. Runbook section 16.
+on:
+  schedule:
+    - cron: "0 13 * * *"
+    - cron: "0 14 * * 1"
+    - cron: "0 15 3 * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "status (checks only), weekly (latest month in the data) or close (previous calendar month)"
+        type: choice
+        options: [status, weekly, close]
+        default: status
+      month:
+        description: "Month YYYY-MM (empty = chosen by the mode)"
+        required: false
+      model:
+        description: "LiteLLM model or offline (empty = repository variable LLM_MODEL, else offline)"
+        required: false
+
+permissions:
+  contents: read
+  id-token: write # Workload Identity Federation (bigquery only): no key file anywhere
+
+concurrency:
+  group: variancelens
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash # -eo pipefail: a failing command fails its step, even in a pipe
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VARIANCELENS_BACKEND: ${{ vars.VARIANCELENS_BACKEND || 'duckdb' }}
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      BQ_DATASET: ${{ vars.BQ_DATASET || 'variancelens' }}
+      BQ_LOCATION: ${{ vars.BQ_LOCATION || 'US' }}
+      VARIANCELENS_COST_METRIC: ${{ vars.VARIANCELENS_COST_METRIC || 'EffectiveCost' }}
+      LLM_MODEL: ${{ inputs.model || vars.LLM_MODEL || 'offline' }}
+      LLM_MAX_TOKENS_PER_RUN: ${{ vars.LLM_MAX_TOKENS_PER_RUN || '20000' }}
+      LLM_MAX_COST_USD_PER_RUN: ${{ vars.LLM_MAX_COST_USD_PER_RUN || '0.50' }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+      ALERT_SLACK_WEBHOOK_URL: ${{ secrets.ALERT_SLACK_WEBHOOK_URL }}
+      SMTP_HOST: ${{ vars.SMTP_HOST }}
+      SMTP_PORT: ${{ vars.SMTP_PORT || '587' }}
+      SMTP_USER: ${{ vars.SMTP_USER }}
+      SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+      EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+      EMAIL_TO: ${{ vars.EMAIL_TO }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked --no-dev
+
+      - name: Authenticate to Google Cloud (Workload Identity Federation)
+        if: env.VARIANCELENS_BACKEND == 'bigquery'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      # The delivery log stops a report being sent twice, and the step log feeds `status`. A runner starts
+      # empty, so both are carried from run to run in the Actions cache (saved under a new key each run;
+      # the newest is restored). If the cache was evicted, they start empty again: see runbook section 16.
+      - name: Restore delivery and step logs
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            runs/variancelens/notifications.jsonl
+            runs/variancelens/steps.jsonl
+          key: variancelens-logs-${{ github.run_id }}
+          restore-keys: variancelens-logs-
+
+      - name: Choose mode
+        id: plan
+        env:
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          case "$EVENT_SCHEDULE" in
+            "0 13 * * *") mode=status ;;
+            "0 14 * * 1") mode=weekly ;;
+            "0 15 3 * *") mode=close ;;
+            *) mode="${INPUT_MODE:-status}" ;;
+          esac
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Mode: $mode, backend: $VARIANCELENS_BACKEND, model: $LLM_MODEL"
+
+      - name: Rebuild every table from data/sample/
+        run: uv run python -m variancelens rebuild
+
+      # Also after a blocked rebuild (exit 2): the tables exist, and the status below says why it blocked.
+      - name: Choose month
+        id: month
+        if: always() && steps.plan.outputs.mode != ''
+        env:
+          MODE: ${{ steps.plan.outputs.mode }}
+          INPUT_MONTH: ${{ inputs.month }}
+        run: |
+          if [ -n "$INPUT_MONTH" ]; then
+            month="$INPUT_MONTH"
+          elif [ "$MODE" = "close" ]; then
+            month="$(uv run python -m variancelens month --pick previous)"
+          else
+            month="$(uv run python -m variancelens month --pick latest)"
+          fi
+          if ! [[ "$month" =~ ^[0-9]{4}-(0[1-9]|1[0-2])$ ]]; then
+            echo "::error::not a month (YYYY-MM): $month"
+            exit 1
+          fi
+          echo "month=$month" >> "$GITHUB_OUTPUT"
+          echo "Month: $month"
+
+      - name: Report
+        if: steps.plan.outputs.mode != 'status'
+        env:
+          MONTH: ${{ steps.month.outputs.month }}
+        run: uv run python -m variancelens report --month "$MONTH"
+
+      - name: Showback
+        if: steps.plan.outputs.mode != 'status'
+        env:
+          MONTH: ${{ steps.month.outputs.month }}
+        run: uv run python -m variancelens showback --month "$MONTH"
+
+      - name: Notify
+        if: steps.plan.outputs.mode != 'status'
+        env:
+          MONTH: ${{ steps.month.outputs.month }}
+        run: uv run python -m variancelens notify --month "$MONTH"
+
+      # Also after a failed step: the status names what failed and what to do next.
+      - name: Status
+        if: always() && steps.month.outputs.month != ''
+        env:
+          MONTH: ${{ steps.month.outputs.month }}
+        run: |
+          mkdir -p outputs/variancelens
+          code=0
+          uv run python -m variancelens status --month "$MONTH" > "outputs/variancelens/status_$MONTH.json" || code=$?
+          jq -r '"### VarianceLens \(.report_month): " + (if .healthy then "healthy" else "NOT healthy" end),
+                 (.problems[] | "- problem: " + .), (.warnings[] | "- warning: " + .),
+                 "- next action: " + (.next_action // "none")' \
+            "outputs/variancelens/status_$MONTH.json" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+      - name: Save delivery and step logs
+        if: always() && hashFiles('runs/variancelens/*.jsonl') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            runs/variancelens/notifications.jsonl
+            runs/variancelens/steps.jsonl
+          key: variancelens-logs-${{ github.run_id }}
+
+      - name: Upload outputs and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: variancelens-${{ steps.plan.outputs.mode }}-${{ github.run_id }}
+          path: |
+            outputs/variancelens/
+            runs/variancelens/
+          if-no-files-found: ignore
+          retention-days: 90
+
+      # Failures before a command could alert by itself (install, sign-in, rebuild...).
+      - name: Alert on workflow failure
+        if: failure()
+        env:
+          ALERT_URL: ${{ secrets.ALERT_SLACK_WEBHOOK_URL || secrets.SLACK_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MODE: ${{ steps.plan.outputs.mode }}
+        run: |
+          if [ -z "$ALERT_URL" ]; then
+            echo "No alert webhook configured; the failed run is visible in Actions."
+            exit 0
+          fi
+          curl -sS --fail -X POST -H 'Content-type: application/json' \
+            --data "{\"text\":\"VarianceLens alert: scheduled workflow failed (${MODE:-unknown}): ${RUN_URL}\"}" \
+            "$ALERT_URL" > /dev/null
