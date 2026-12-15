@@ -2,13 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:variancelens:schema:showback",
   "title": "Department showback file (outputs/variancelens/showback_<month>.json)",
-  "description": "Written by `showback --month`: direct, shared and total cost per department, one section per cost metric (never added together), and where each department's shared cost came from. No run id or timestamp: a rerun on the same data is byte-identical.",
+  "description": "Written by `showback --month`: direct, shared and total cost per department, one section per cost metric (never added together), and where each department's shared cost came from (pool, its sharing method, service). 1.1 adds `pool` / `method` and `unspread_shared_pools` (several shared pools, G-09). No run id or timestamp: a rerun on the same data is byte-identical.",
   "type": "object",
   "required": ["schema", "schema_version", "report", "report_month", "currency", "rules_version", "data_source", "metrics"],
   "additionalProperties": false,
   "properties": {
     "schema": { "const": "showback" },
-    "schema_version": { "const": "1.0" },
+    "schema_version": { "const": "1.1" },
     "report": { "const": "showback" },
     "report_month": { "$ref": "urn:variancelens:schema:common#/$defs/month" },
     "currency": { "$ref": "urn:variancelens:schema:common#/$defs/currency" },
@@ -59,7 +59,11 @@
         },
         "departments": { "type": "array", "items": { "$ref": "#/$defs/department" } },
         "unallocated": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/department" }] },
-        "unspread_shared_pool": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/department" }] },
+        "unspread_shared_pool": {
+          "description": "The first unspread pool (1.0); every one is in unspread_shared_pools.",
+          "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/department" }]
+        },
+        "unspread_shared_pools": { "type": "array", "items": { "$ref": "#/$defs/department" } },
         "shared_pool_services": {
           "type": "array",
           "items": {
@@ -67,6 +71,8 @@
             "required": ["provider", "service", "lines", "cost"],
             "additionalProperties": false,
             "properties": {
+              "pool": { "type": "string" },
+              "method": { "enum": ["proportional_to_direct", "even"] },
               "provider": { "type": "string" },
               "service": { "type": "string" },
               "lines": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
@@ -82,6 +88,7 @@
             "additionalProperties": false,
             "properties": {
               "department": { "type": "string" },
+              "pool": { "type": "string" },
               "provider": { "type": "string" },
               "service": { "type": "string" },
               "amount": { "$ref": "urn:variancelens:schema:common#/$defs/money" }

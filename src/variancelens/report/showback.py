@@ -3,8 +3,8 @@
 Showback shows each department the cost it caused; nothing is charged. For one
 month, for BilledCost and EffectiveCost separately (never added together):
 every department's direct, shared and total cost and its share of the month;
-the Unallocated row and, when nobody could receive it, the unspread shared
-pool on their own rows; and, per department, which shared services its shared
+the Unallocated row and every shared pool nobody could receive (unspread)
+on their own rows; and, per department, which pool and shared service its shared
 cost came from (``mart_shared_breakdown``, G-10).
 
 Every figure comes from SQL (``mart_department_monthly``,
@@ -34,7 +34,11 @@ from .markdown import money as fmt_money
 from .markdown import percent as fmt_percent
 
 SHOWBACK_NOTE = "Showback: each department's cloud cost, shown to it for information; no charge is made."
-SPREAD_NOTE = "Shared cost is spread in proportion to each department's direct cost; Unallocated receives none."
+SPREAD_NOTE = (
+    "Each shared pool is spread over the departments with positive direct cost, as its method says (below); "
+    "Unallocated receives none."
+)
+METHOD_TEXT = {"proportional_to_direct": "in proportion to direct cost", "even": "evenly"}
 
 
 @dataclass(frozen=True)
@@ -73,18 +77,19 @@ def _metric_section(wh: Warehouse, month: str, metric: str, currency: str) -> di
     reconcile_report_total(wh, month, metric, currency, totals["total"])
     breakdown = _rows(
         wh,
-        f"SELECT department, pool_provider_name, pool_service_name, shared_amount "
+        f"SELECT department, pool, pool_provider_name, pool_service_name, shared_amount "
         f"FROM {wh.table('mart_shared_breakdown')} WHERE {where} "
-        f"ORDER BY department, shared_amount DESC, pool_provider_name, pool_service_name",
-        ["department", "provider", "service", "amount"],
+        f"ORDER BY department, shared_amount DESC, pool, pool_provider_name, pool_service_name",
+        ["department", "pool", "provider", "service", "amount"],
     )
     pool = _rows(
         wh,
-        f"SELECT pool_provider_name, pool_service_name, MAX(pool_line_count), MAX(pool_service_cost) "
+        f"SELECT pool, pool_method, pool_provider_name, pool_service_name, MAX(pool_line_count), "
+        f"MAX(pool_service_cost) "
         f"FROM {wh.table('mart_shared_breakdown')} WHERE {where} "
-        f"GROUP BY pool_provider_name, pool_service_name "
-        f"ORDER BY MAX(pool_service_cost) DESC, pool_provider_name, pool_service_name",
-        ["provider", "service", "lines", "cost"],
+        f"GROUP BY pool, pool_method, pool_provider_name, pool_service_name "
+        f"ORDER BY MAX(pool_service_cost) DESC, pool, pool_provider_name, pool_service_name",
+        ["pool", "method", "provider", "service", "lines", "cost"],
     )
 
     def department(d: dict[str, Any]) -> dict[str, Any]:
@@ -111,14 +116,24 @@ def _metric_section(wh: Warehouse, month: str, metric: str, currency: str) -> di
         },
         "departments": [department(d) for d in receivers],
         "unallocated": department(unallocated[0]) if unallocated else None,
+        # The first unspread pool, as in schema 1.0; every one of them in unspread_shared_pools (1.1, G-09).
         "unspread_shared_pool": department(unspread[0]) if unspread else None,
+        "unspread_shared_pools": [department(d) for d in unspread],
         "shared_pool_services": [
-            {"provider": p["provider"], "service": p["service"], "lines": int(p["lines"]), "cost": money(p["cost"])}
+            {
+                "pool": p["pool"],
+                "method": p["method"],
+                "provider": p["provider"],
+                "service": p["service"],
+                "lines": int(p["lines"]),
+                "cost": money(p["cost"]),
+            }
             for p in pool
         ],
         "shared_breakdown": [
             {
                 "department": b["department"],
+                "pool": b["pool"],
                 "provider": b["provider"],
                 "service": b["service"],
                 "amount": money(b["amount"]),
@@ -170,8 +185,7 @@ def _render_metric(s: dict[str, Any]) -> list[str]:
     rows = list(s["departments"])
     if s["unallocated"]:
         rows.append({**s["unallocated"], "department": f"{s['unallocated']['department']} (no rule matched)"})
-    if s["unspread_shared_pool"]:
-        pool = s["unspread_shared_pool"]
+    for pool in s["unspread_shared_pools"]:
         rows.append({**pool, "department": f"{pool['department']} (not spread: no department to receive it)"})
     out += [
         f"| {esc(d['department'])} | {d['lines']} | {fmt_money(d['direct_cost'])} | {fmt_money(d['shared_cost'])} | "
@@ -188,17 +202,21 @@ def _render_metric(s: dict[str, Any]) -> list[str]:
         "",
     ]
     if s["shared_pool_services"]:
-        parts = ", ".join(f"{p['service']} ({p['provider']}) {fmt_money(p['cost'])}" for p in s["shared_pool_services"])
+        out += [f"### Where each department's shared {metric} came from", ""]
+        pools: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for p in s["shared_pool_services"]:
+            pools.setdefault((p["pool"], p["method"]), []).append(p)
+        for (name, method), services in sorted(pools.items()):
+            parts = ", ".join(f"{p['service']} ({p['provider']}) {fmt_money(p['cost'])}" for p in services)
+            out.append(f"Shared pool {esc(name)}, spread {METHOD_TEXT.get(method, method)}: {parts}.")
         out += [
-            f"### Where each department's shared {metric} came from",
             "",
-            f"Shared pool: {parts}.",
-            "",
-            f"| Department | Provider | Shared service | {metric} received |",
-            "|---|---|---|---:|",
+            f"| Department | Pool | Provider | Shared service | {metric} received |",
+            "|---|---|---|---|---:|",
         ]
         out += [
-            f"| {esc(b['department'])} | {esc(b['provider'])} | {esc(b['service'])} | {fmt_money(b['amount'])} |"
+            f"| {esc(b['department'])} | {esc(b['pool'])} | {esc(b['provider'])} | {esc(b['service'])} | "
+            f"{fmt_money(b['amount'])} |"
             for b in s["shared_breakdown"]
         ]
         out.append("")

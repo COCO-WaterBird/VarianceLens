@@ -1,7 +1,7 @@
 """Budget owner of each department (REQ-013, RPT-02), from ``config/owners.yaml``.
 
 Every department declared in ``config/allocation_rules.yaml``, the
-unallocated label and the shared pool must have exactly one owner, so every
+unallocated label and every shared pool must have exactly one owner, so every
 finding in a notification can name who should act on it.
 """
 
@@ -54,7 +54,7 @@ def load_owners(path: Path = OWNERS_FILE, rules_path: Path = ALLOCATION_RULES_FI
     if not isinstance(entries, dict):
         raise OwnerError(f"{path.name}: 'owners' must map department to owner")
     rules = load_rules(rules_path)
-    expected = {*rules.departments, rules.unallocated, rules.pool}
+    expected = {*rules.departments, rules.unallocated, *rules.pool_names}
     missing = sorted(expected - set(entries))
     unknown = sorted(set(entries) - expected)
     if missing:

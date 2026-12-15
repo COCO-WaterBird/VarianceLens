@@ -223,6 +223,7 @@ def table_fingerprint(wh: DuckDBWarehouse) -> dict[str, tuple]:
             "mart_budget_variance": "total_cost",
             "mart_variance_drivers": "cost",
             "mart_shared_breakdown": "shared_amount",
+            "mart_shared_pools": "pool_cost",
             "mart_daily_anomalies": "cost",
             "mart_ai_spend": "cost",
             "rpt_department_month": "total_cost",
@@ -267,6 +268,9 @@ def test_models_run_twice_give_same_counts_and_totals_ac_req_004_3() -> None:
     assert first["rpt_service_month"][1:] == first["stg_billing"][1:]
     assert first["rpt_daily_cost"] == first["mart_daily_anomalies"]
     assert first["rpt_shared_breakdown"] == first["mart_shared_breakdown"]
+    # The pool is spread every month of the sample: what was spread equals what the pool cost (G-09).
+    pools, spread = first["mart_shared_pools"][1:], first["mart_shared_breakdown"][1:]
+    assert all(abs(pool - shared) < Decimal("0.01") for pool, shared in zip(pools, spread, strict=True))
     assert first["rpt_ai_spend"] == first["mart_ai_spend"]
     assert first["rpt_data_freshness"] == (3, 663, 683)  # 646 + 17 staged lines; 646 + 17 + 20 rows loaded
     assert all(abs(t - 9 * staged_total) < Decimal("0.01") for t in first["mart_reconciliation"][1:])

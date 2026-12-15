@@ -41,7 +41,7 @@ FINGERPRINTS = {
     "variance_facts": ("1.0", "a800d71d2674d3ef6d042bd3c5e5c4ab22cbec04cd128ebee0eeac235d3bc2da"),
     "report": ("1.0", "8b6e3186ef0956e37e8e17459e5555527e32ab8dcbf24319d03f594db0cc503b"),
     "run": ("1.0", "2fd5f6b3c41cad6d8a49dd54b8b6ccd631861a2ab28f76bb796f95020216485f"),
-    "showback": ("1.0", "0453569f9095d9a54a27c370551a9428137b00fbdf64f9e59c27d0f1dd6fe020"),
+    "showback": ("1.1", "7f74e62b710fe95ee1d266f91ffb353257175b3adf8d1d82f48f6f19ab41d524"),
     "ai_spend": ("1.0", "183d333a4dfaf58be1afcd4e9ce403b6058f87d1891856f4cfea9fd5dca10e7e"),
     "rebuild_summary": ("1.0", "13d352ef97e067af3ffb9e7ade94cc62c7394fb44e7937c7db0b79e9c35758a3"),
     "evals_summary": ("1.0", "bed1096f94283800eab9410b28a20ed0c0464fb1e13a49855694d438d63c3065"),

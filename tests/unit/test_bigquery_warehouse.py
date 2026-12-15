@@ -219,6 +219,7 @@ def test_rebuild_twice_gives_identical_tables_and_totals(
     # mart_budget_variance: the same 4 x 2 x 6. mart_variance_drivers: 3 months with a prior month x 2 metrics x
     # 10 department-services (AI 2, Data 2, Engineering 1, Marketing 1, SRE 1, Shared 1, Unallocated 2).
     # mart_shared_breakdown: 4 months x 2 metrics x 5 receiving departments x 1 pool service = 40.
+    # mart_shared_pools: the one committed pool (Shared) x 4 months x 2 metrics = 8.
     # mart_daily_anomalies: 122 days (2026-08-01..2026-11-30) x 2 metrics x 5 departments with daily usage = 1220.
     # mart_ai_spend: Vertex AI (AI department) only: 4 months x 2 metrics = 8.
     # Reporting views (REQ-018) have their mart's rows; rpt_service_month: mart_cost_monthly without the
@@ -236,6 +237,7 @@ def test_rebuild_twice_gives_identical_tables_and_totals(
         "rpt_shared_breakdown": 40,
         "rpt_service_month": 78,
         "mart_shared_breakdown": 40,
+        "mart_shared_pools": 8,
         "mart_budget_variance": 48,
         "mart_variance_drivers": 60,
         "mart_cost_allocated": 663,

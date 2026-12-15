@@ -6,8 +6,12 @@ for every staged line: the first rule whose conditions all match wins, and a
 line no rule matches goes to the unallocated label. All amounts stay in SQL;
 this module only validates the rules and writes the expressions.
 
-``mart_department_monthly.sql`` then spreads the shared pool over departments
-in proportion to their direct cost, per month, currency and cost metric.
+``mart_department_monthly.sql`` then spreads each shared pool over the
+departments with positive direct cost, per month, currency and cost metric:
+in proportion to their direct cost (``proportional_to_direct``) or evenly
+(``even``), as the pool's method says (G-09). ``shared_costs`` declares either
+one pool (``pool`` / ``method``, the committed file's form) or a list
+(``pools``).
 """
 
 from __future__ import annotations
@@ -34,6 +38,8 @@ FIELDS = {
 }
 OPERATORS = ("equals", "in", "regex", "is_null")
 NO_RULE = "(no rule matched)"
+SHARING_METHODS = ("proportional_to_direct", "even")
+DEFAULT_POOL = "Shared"
 
 
 class RuleError(ValueError):
@@ -55,13 +61,25 @@ class Rule:
 
 
 @dataclass(frozen=True)
+class Pool:
+    """A shared pool: the department name rules assign its lines to, and how it is spread."""
+
+    name: str
+    method: str
+
+
+@dataclass(frozen=True)
 class RuleSet:
     version: str
     departments: tuple[str, ...]
-    pool: str
+    pools: tuple[Pool, ...]
     unallocated: str
     tag_keys: dict[str, tuple[str, ...]]
     rules: tuple[Rule, ...]
+
+    @property
+    def pool_names(self) -> tuple[str, ...]:
+        return tuple(p.name for p in self.pools)
 
 
 def tag_column(key: str) -> str:
@@ -95,19 +113,45 @@ def _condition(rule: str, field: str, spec: Any, tag_keys: dict[str, tuple[str, 
     return Condition(column, op, value)
 
 
+def _pools(shared: dict[str, Any], departments: tuple[str, ...], unallocated: str) -> tuple[Pool, ...]:
+    """``shared_costs`` -> pools: ``pool`` / ``method`` for one pool, or a ``pools`` list (G-09)."""
+    if "pools" in shared and ("pool" in shared or "method" in shared):
+        raise RuleError("shared_costs: use either 'pool' or 'pools' (a list), not both")
+    if "pools" in shared:
+        specs = shared["pools"]
+        if not isinstance(specs, list) or not specs:
+            raise RuleError("shared_costs: 'pools' needs at least one pool")
+    else:
+        specs = [{"name": shared.get("pool", DEFAULT_POOL), "method": shared.get("method", SHARING_METHODS[0])}]
+    pools: list[Pool] = []
+    for spec in specs:
+        if not isinstance(spec, dict) or not spec.get("name"):
+            raise RuleError("shared_costs: every pool needs a name")
+        name, method = str(spec["name"]), spec.get("method", SHARING_METHODS[0])
+        if method not in SHARING_METHODS:
+            raise RuleError(f"pool {name!r}: unknown method {method!r}; allowed: {list(SHARING_METHODS)}")
+        if any(p.name == name for p in pools):
+            raise RuleError(f"pool {name!r}: declared twice")
+        if name in departments or name == unallocated:
+            raise RuleError(f"pool {name!r}: named like a department or the unallocated label")
+        pools.append(Pool(name, method))
+    return tuple(pools)
+
+
 def parse_rules(cfg: dict[str, Any]) -> RuleSet:
     """Validate the parsed YAML and return the ordered rules."""
     if cfg.get("version") is None:
         raise RuleError("the rules file has no top-level version")
     departments = tuple(cfg.get("departments") or ())
-    pool = (cfg.get("shared_costs") or {}).get("pool", "Shared")
     unallocated = cfg.get("unallocated_label", "Unallocated")
     if not departments:
         raise RuleError("no departments declared")
     if len(set(departments)) != len(departments):
         raise RuleError("a department is declared twice")
-    if pool in departments or unallocated in departments or pool == unallocated:
-        raise RuleError("the shared pool and the unallocated label must differ from each other and every department")
+    if unallocated in departments:
+        raise RuleError("the unallocated label must differ from every department")
+    pools = _pools(cfg.get("shared_costs") or {}, departments, unallocated)
+    pool_names = {p.name for p in pools}
     tag_keys = {str(k): tuple(v) for k, v in (cfg.get("tag_keys") or {}).items()}
 
     rules: list[Rule] = []
@@ -116,15 +160,17 @@ def parse_rules(cfg: dict[str, Any]) -> RuleSet:
         if any(r.name == name for r in rules):
             raise RuleError(f"rule {name!r}: name used twice")
         department = raw.get("department")
-        if department not in departments and department != pool:
-            raise RuleError(f"rule {name!r}: department {department!r} is not declared under departments")
+        if department not in departments and department not in pool_names:
+            raise RuleError(
+                f"rule {name!r}: department {department!r} is not declared under departments or shared_costs"
+            )
         when = raw.get("when") or {}
         if not when:
             raise RuleError(f"rule {name!r}: no conditions")
         rules.append(Rule(name, department, tuple(_condition(name, f, spec, tag_keys) for f, spec in when.items())))
     if not rules:
         raise RuleError("no rules declared")
-    return RuleSet(str(cfg["version"]), departments, pool, unallocated, tag_keys, tuple(rules))
+    return RuleSet(str(cfg["version"]), departments, pools, unallocated, tag_keys, tuple(rules))
 
 
 def load_rules(path: Path = ALLOCATION_RULES_FILE) -> RuleSet:
@@ -170,7 +216,8 @@ def template_vars(rules: RuleSet, dialect: Dialect) -> dict[str, Any]:
         "department_case": compile_case(rules, dialect, "department"),
         "rule_case": compile_case(rules, dialect, "rule"),
         "rules_version": rules.version,
-        "pool": rules.pool,
+        "pools": rules.pools,
+        "pool_list": ", ".join(dialect.literal(p.name) for p in rules.pools),
         "unallocated": rules.unallocated,
     }
 

@@ -116,12 +116,18 @@ Column definitions: `docs/data_dictionary.md`, "Reporting views".
   `rpt_shared_breakdown.shared_amount` by `rpt_shared_breakdown.department`,
   broken down by `rpt_shared_breakdown.pool_service_name`.
 - **Basis table.** Columns `rpt_shared_breakdown.department`,
+  `rpt_shared_breakdown.pool`, `rpt_shared_breakdown.pool_method`,
   `rpt_shared_breakdown.department_direct_cost`,
+  `rpt_shared_breakdown.allocation_weight`,
   `rpt_shared_breakdown.allocation_base`,
   `rpt_shared_breakdown.pool_service_cost` and
-  `rpt_shared_breakdown.shared_amount`. A department's shared amount is its
-  direct cost divided by the allocation base, times the pool cost; the sum
-  per department equals `rpt_department_month.shared_allocated`.
+  `rpt_shared_breakdown.shared_amount`.
+  - A department's shared amount is the pool service's cost times its
+    weight, divided by the base.
+  - The weight is its direct cost (`proportional_to_direct`) or 1 (`even`).
+  - The sum per department equals `rpt_department_month.shared_allocated`.
+- **Pool control.** Add a drop-down on `rpt_shared_breakdown.pool` when the
+  rules declare more than one pool (the sample has one, `Shared`).
 
 ## Page 5: AI spend
 
