@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:variancelens:schema:step_record",
+  "title": "Workflow step record (one line of runs/variancelens/steps.jsonl)",
+  "description": "Appended once per command run (REQ-015), whatever the outcome; the status command is not recorded. The log is append-only: a rerun adds a record.",
+  "type": "object",
+  "required": [
+    "schema",
+    "schema_version",
+    "run_id",
+    "step",
+    "report_month",
+    "started_at",
+    "finished_at",
+    "duration_seconds",
+    "status",
+    "exit_code",
+    "error",
+    "backend"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "step_record" },
+    "schema_version": { "const": "1.0" },
+    "run_id": { "description": "Identifies this command run; not the report's run_id.", "type": "string", "pattern": "^[0-9a-f]{12}$" },
+    "step": { "enum": ["rebuild", "variance", "report", "showback", "ai-spend", "notify", "evals"] },
+    "report_month": {
+      "description": "The --month argument; null for rebuild and evals.",
+      "oneOf": [{ "$ref": "urn:variancelens:schema:common#/$defs/month" }, { "type": "null" }]
+    },
+    "started_at": { "description": "ISO 8601 with UTC offset.", "type": "string", "format": "date-time" },
+    "finished_at": { "description": "ISO 8601 with UTC offset.", "type": "string", "format": "date-time" },
+    "duration_seconds": { "type": "number", "minimum": 0 },
+    "status": { "description": "ok (exit 0), blocked (exit 2: a blocking check or the reconciliation), error (exit 1).", "enum": ["ok", "blocked", "error"] },
+    "exit_code": { "enum": [0, 1, 2] },
+    "error": {
+      "description": "The first error the command logged (its own line when it has one), secrets redacted, at most 500 characters; null when it succeeded.",
+      "type": ["string", "null"],
+      "maxLength": 500
+    },
+    "backend": { "description": "null when the settings could not be read.", "enum": ["duckdb", "bigquery", null] }
+  }
+}

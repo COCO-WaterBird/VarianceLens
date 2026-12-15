@@ -32,6 +32,8 @@ DOCUMENTS = (
     "llm_usage_record",
     "notify_summary",
     "notification",
+    "step_record",
+    "workflow_status",
 )
 SHARED = "common"
 

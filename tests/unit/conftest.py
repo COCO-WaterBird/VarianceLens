@@ -21,6 +21,18 @@ NOTIFICATION_VARIABLES = (
 )
 
 
+@pytest.fixture(scope="session", autouse=True)
+def session_step_log(tmp_path_factory: pytest.TempPathFactory):
+    """Commands run by tests record their steps here, never in runs/variancelens/steps.jsonl (REQ-015).
+
+    Session scope, so it is in place before any module-scoped fixture runs the CLI.
+    """
+    path = tmp_path_factory.mktemp("steps") / "steps.jsonl"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("VARIANCELENS_STEP_LOG", str(path))
+        yield path
+
+
 @pytest.fixture(autouse=True)
 def no_real_notifications(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in NOTIFICATION_VARIABLES:

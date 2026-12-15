@@ -14,6 +14,7 @@ pipeline flag) and the log lines are copied from those runs.
 | `::error::` annotation | GitHub Actions run summary |
 | Slack message starting with "VarianceLens alert:" (`variancelens`) | `ALERT_SLACK_WEBHOOK_URL`, else `SLACK_WEBHOOK_URL` channel (section 13) |
 | Report subject ends in "(data only)" | the report itself: AI commentary was withheld |
+| `status` exit 1 or 2, `"healthy": false` (`variancelens`) | `python -m variancelens status --month <month>`; every command's outcome in `runs/variancelens/steps.jsonl` (section 15) |
 
 Every run also writes `runs/run_<run_id>.json` (checks, status, token use) and
 the workflow uploads `outputs/` and `runs/` as an artifact for 90 days.
@@ -452,7 +453,9 @@ name. No output file is written. Before REQ-016 the same condition ran every
 check, logged 13 "check could not run" errors and exited 2, as if the data
 were bad.
 
-**Procedure.** Find the step that failed in the job log, then start from the
+**Procedure.** Find the step that failed with
+`uv run python -m variancelens status --month <month>` (section 15: its
+`next_action` names the command) or in the job log, then start from the
 first matching row and run every later step in order:
 
 | Failed step | Exit | Do this first | Then rerun |
@@ -475,6 +478,52 @@ VARIANCELENS_DUCKDB_PATH=data/recovery_drill.duckdb uv run python -m variancelen
 VARIANCELENS_DUCKDB_PATH=data/recovery_drill.duckdb make rebuild                                           # then rerun: exit 0
 rm data/recovery_drill.duckdb
 ```
+
+## 15. `variancelens`: workflow status and the step log
+
+Every command except `status` appends one line to the step log
+`runs/variancelens/steps.jsonl` (REQ-015). To write it elsewhere, set
+`VARIANCELENS_STEP_LOG`. Each line holds:
+* the step and month;
+* start and end time (UTC) and the duration;
+* the outcome: `ok` for exit 0, `blocked` for exit 2, `error` for exit 1;
+* the first error the command logged, with secrets redacted.
+
+The log is append-only. Upload it with the run artifacts, because a CI runner
+does not keep it.
+
+```bash
+uv run python -m variancelens status --month 2026-11
+```
+
+`status` changes nothing. It prints JSON with:
+* the last outcome of every step for the month;
+* each loaded source: file, rows, load time, and for the month its lines,
+  first and last charge start date, and a status (`ok`, `partial`,
+  `missing_data`);
+* the checks, rerun on the current tables;
+* `problems`, `warnings` and `next_action`.
+
+It exits 0 when healthy, 1 when tables are missing or a step's last run
+failed, and 2 when the data itself blocks the month. It is meant for the
+daily checks-only run (scheduling: REQ-014). On the sample after `make demo`
+and `notify`, it gives exit 0, `"healthy": true` and `"next_action": null`.
+
+| `status` says | Cause | Do this |
+|---|---|---|
+| exit 1, `14 warehouse table(s) missing ...` | empty or expired dataset | `make rebuild` (section 1) |
+| exit 1, `last report run error (exit 1): report for 2026-11 failed: ...` | the last run of that step failed; the error is the step's own log line | fix the cause, then the command in `next_action` (section 14). The problem disappears with the next successful run of that step |
+| exit 1, `last rebuild run blocked (exit 2)` with no failing check | the data was fixed after a blocked run | rerun the step named in `next_action` |
+| exit 2, `blocking checks failed: ...` | the current tables fail a blocking check | section 2; never weaken the check |
+| exit 2, `no billing lines for <month> in any source` | wrong month, or that month's files are not in `data/sample/` yet | check the month; add the files, then `make rebuild` |
+| warning `raw_focus_billing: charges for 2026-11 cover 2026-11-01 to 2026-11-19 only` (`partial`) | the month is still open, or a delivery is late or truncated | expected during the month. After month end, get the full file before `report` (the report says "Full-month coverage" is unavailable) |
+| warning `raw_budget: no rows for <month>` | no budget for the month | add it (`scripts/make_sample.py`); without it budget variance is unavailable |
+| warning `N line(s) of steps.jsonl could not be read` | a line was cut off or edited | ignored by `status`; restore the line from the artifact if its history matters |
+| `next_action: run ...` while healthy | a monthly step (`rebuild`, `report`, `showback`, `notify`) has not run for the month yet | run it when the month is due |
+
+The run's own step record is missing when the step log could not be written
+(warning `step log steps.jsonl not written`); the command's exit code is not
+affected.
 
 ## Escalation
 

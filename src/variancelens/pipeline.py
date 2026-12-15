@@ -41,6 +41,13 @@ alerts (blocked checks, errors, data-only fallback) to the alert webhook.
 ``python -m variancelens evals [--model]`` runs every case in ``evals/cases/``
 and prints the scores; exit 1 if any case fails.
 
+Every command above appends one record (step, month, times, duration,
+outcome, first error) to the step log ``runs/variancelens/steps.jsonl``
+(REQ-015). ``python -m variancelens status --month YYYY-MM`` changes nothing:
+it prints the last outcome of each step for the month, what each loaded
+source holds for it, the checks and the next thing to do
+(``variancelens.monitoring``).
+
 Exit codes: 0 ok (warnings allowed; a data-only report is ok), 1 error, 2 a
 blocking ('error') check failed or the reported total does not reconcile.
 """
@@ -52,13 +59,15 @@ import json
 import logging
 import sys
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
-from .config import COST_METRICS, OUTPUTS_DIR, RUNS_DIR, SAMPLE_DIR, Settings
+from .config import COST_METRICS, OUTPUTS_DIR, RUNS_DIR, SAMPLE_DIR, Settings, step_log_path
 from .explain.evals import run_evals
 from .ingest.llm_usage import load_llm_usage
 from .ingest.load import load_sample
+from .monitoring import ErrorCapture, append_step, step_record, workflow_status
 from .report.monthly import build_report
 from .report.notify import ReportFileError, notify, redact, send_alert
 from .report.owners import OwnerError
@@ -156,6 +165,10 @@ def main(argv: list[str] | None = None) -> int:
     notify_cmd.add_argument("--force-send", action="store_true", help="send even if this report was already sent")
     evals_cmd = sub.add_parser("evals", help="score the commentary model on every case in evals/cases/")
     evals_cmd.add_argument("--model", help="default: LLM_MODEL")
+    status_cmd = sub.add_parser(
+        "status", help="print the month's workflow status: last run of each step, sources, checks (changes nothing)"
+    )
+    status_cmd.add_argument("--month", required=True, help="billing month, YYYY-MM")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args(argv)
     logging.basicConfig(
@@ -165,11 +178,50 @@ def main(argv: list[str] | None = None) -> int:
     for noisy in ("LiteLLM", "litellm", "httpx", "urllib3"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
+    if args.command == "status":  # reads only: not recorded in the step log
+        return _status(args.month)
+    return _recorded(args)
+
+
+def _recorded(args: argparse.Namespace) -> int:
+    """Run one command and append its step record (REQ-015), whatever the outcome."""
+    capture = ErrorCapture()
+    package_log = logging.getLogger("variancelens")
+    package_log.addHandler(capture)
+    started = datetime.now(UTC)
+    settings: Settings | None = None
+    code, crash = EXIT_ERROR, None
+    try:
+        code, settings = _dispatch(args)
+    except BaseException as exc:  # unexpected: recorded as an error, then raised as before
+        crash = f"unexpected {type(exc).__name__}: {exc}"
+        raise
+    finally:
+        package_log.removeHandler(capture)
+        error = capture.first_error() or crash
+        record = step_record(
+            args.command,
+            getattr(args, "month", None),
+            started,
+            datetime.now(UTC),
+            code,
+            None if error is None else redact(error, settings.secrets if settings else ()),
+            settings.backend if settings else None,
+        )
+        append_step(step_log_path(), record)
+    return code
+
+
+def _dispatch(args: argparse.Namespace) -> tuple[int, Settings | None]:
     try:
         settings = Settings.from_env()
     except ValueError as exc:
         log.error("bad setting: %s", exc)
-        return EXIT_ERROR
+        return EXIT_ERROR, None
+    return _command(args, settings), settings
+
+
+def _command(args: argparse.Namespace, settings: Settings) -> int:
     if args.command == "evals":
         return _evals(args.model or settings.llm_model, settings)
     if args.command == "notify":
@@ -342,6 +394,33 @@ def _evals(model: str, settings: Settings) -> int:
         log.error("%d of %d eval cases failed", summary["cases"] - summary["passed"], summary["cases"])
         return EXIT_ERROR
     return EXIT_OK
+
+
+def _status(month: str) -> int:
+    """Print the month's workflow status (REQ-015); the exit code is the document's ``exit_code``."""
+    try:
+        settings = Settings.from_env()
+    except ValueError as exc:
+        log.error("bad setting: %s", exc)
+        return EXIT_ERROR
+    try:
+        wh = connect(settings)
+    except Exception as exc:
+        log.error("cannot connect to the warehouse: %s", exc)
+        return EXIT_ERROR
+    try:
+        status = workflow_status(wh, month, step_log_path(), settings.backend)
+    except Exception as exc:
+        log.error("status for %s failed: %s", month, redact(f"{type(exc).__name__}: {exc}", settings.secrets))
+        return EXIT_ERROR
+    finally:
+        wh.close()
+    print(json.dumps(status, indent=2))
+    for problem in status["problems"]:
+        log.error("%s status: %s", month, problem)
+    if status["next_action"]:
+        log.info("next: %s", status["next_action"])
+    return status["exit_code"]
 
 
 if __name__ == "__main__":

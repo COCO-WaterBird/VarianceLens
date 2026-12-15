@@ -331,7 +331,68 @@ Scope:
   * With nothing configured, the alert is only logged.
 
 * **AC-REQ-014** Workflow Automation: TODO.
-* **AC-REQ-015** Workflow Monitoring: TODO.
+### REQ-015 Workflow Monitoring (written 2026-12-14)
+
+Scope: the `variancelens` commands. Covers a run record per step (OPS-03,
+gap G-14) and each source's status and coverage window (G-13).
+
+Out of scope:
+* **`--resume-from <step>`.** The commands are already separate steps that
+  each read the warehouse, so "resume" means rerunning the step that
+  failed. `status` names that step and its command.
+* **Scheduling the daily status run:** REQ-014.
+* **A warehouse table for the step log:** it is a JSONL file, like the other
+  logs (C-07).
+* **The old `finops_reporter` pipeline.**
+
+* **AC-REQ-015-1** Every run of `rebuild`, `variance`, `report`, `showback`,
+  `ai-spend`, `notify` and `evals` appends exactly one record to the step log
+  (`runs/variancelens/steps.jsonl`, or `VARIANCELENS_STEP_LOG`), schema
+  `step_record` 1.0. Fields:
+  * step, month (`null` for `rebuild` and `evals`);
+  * start and end time in UTC, and the duration;
+  * outcome: `ok` for exit 0, `blocked` for 2, `error` for 1, plus the exit
+    code;
+  * the first error logged: the command's own line when it has one, secrets
+    redacted, at most 500 characters, `null` on success;
+  * the backend.
+
+  A run is recorded even when the settings are invalid (backend `null`) or
+  an unexpected exception escapes (recorded as `error`, then raised). A
+  step log that cannot be written never changes the exit code. `status` is
+  not recorded. No other output changes.
+* **AC-REQ-015-2** `status --month` lists every table in the load manifest
+  with its file, rows loaded, load time and, for the month, lines, first and
+  last charge date and a status, computed in SQL:
+  * `ok`: billing charges cover the whole billing period, by the rule of
+    the report's full-month check;
+  * `partial`: they do not;
+  * `missing_data`: no line for the month.
+
+  The budget counts its rows for the month. On the sample for 2026-11 all
+  three sources are `ok`. Charges removed after 2026-11-19 make the FOCUS
+  source `partial`, ending 2026-11-19, which is a warning. A month with no
+  billing line in any source is a problem (exit 2).
+* **AC-REQ-015-3** `status` reads the step log and shows each step's last
+  outcome for the month (the last run for `rebuild` and `evals`; `not_run`
+  if none). It also reruns the checks. It prints `healthy`, `problems`,
+  `warnings` and `next_action`, and exits:
+  * **0** when nothing is wrong. A monthly step not run yet (`rebuild`,
+    `report`, `showback`, `notify`) only sets `next_action` to run it.
+  * **1** when tables are missing (next action `make rebuild`, runbook
+    section 1), or when a step's last run failed or was blocked. Next
+    action: its command, runbook section 14. A later successful run of that
+    step clears it.
+  * **2** when a blocking check fails (next action: runbook section 2) or no
+    billing line exists for the month.
+
+  An unreadable line of the step log is counted as a warning, not a crash.
+  `status` changes nothing: the step log and tables are the same before and
+  after. Its output validates against `workflow_status` 1.0 and holds no
+  local path.
+* **AC-REQ-015-4** `docs/runbook.md` explains how to read `status` and the
+  step log, with one row per problem; `docs/data_dictionary.md` documents
+  both schemas.
 
 ### REQ-016 Error Handling and Recovery (written 2026-12-14)
 
