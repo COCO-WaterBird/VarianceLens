@@ -420,7 +420,7 @@ def test_commands_fail_cleanly_without_tables_ac_req_016_4(
 def test_require_tables_names_what_is_missing_ac_req_016_4(sample_wh: DuckDBWarehouse) -> None:
     require_tables(sample_wh)  # a rebuilt warehouse passes
     empty = DuckDBWarehouse(":memory:")
-    with pytest.raises(LookupError, match=r"14 warehouse table\(s\) missing in dataset variancelens: raw_focus_bil"):
+    with pytest.raises(LookupError, match=r"20 warehouse table\(s\) missing in dataset variancelens: raw_focus_bil"):
         require_tables(empty)
     empty.close()
 

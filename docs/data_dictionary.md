@@ -136,6 +136,30 @@ metric), `budget_coverage` over `mart_department_monthly` and
 sums to `shared_allocated` per department, month and metric).
 `charge_category_values` and `budget_coverage` warn; the rest are errors. Causes and actions: `docs/runbook.md` section 2.
 
+### Reporting views (dataset `variancelens`, for Looker Studio)
+
+**Where they come from.** `sql/variancelens/reporting/rpt_*.sql`, REQ-018.
+They are `CREATE OR REPLACE VIEW` statements, last in `MODELS`, rebuilt by
+`make rebuild`.
+
+**Rules shared by every view:**
+- They repeat mart figures and compute nothing new.
+- No ids, no tags.
+- Each has `month_start` (DATE, the first day of the billing month) for
+  Looker's date controls.
+- Money is exact decimal (`{{ MONEY }}`).
+- One row per `cost_metric`: a chart filters one metric and never adds the
+  two (build sheet: `docs/looker_studio.md`).
+
+| View | Grain | Columns |
+|---|---|---|
+| `rpt_department_month` | billing_month x billing_currency x cost_metric x department | `month_start`, `billing_month`, `billing_currency`, `cost_metric`, `department`, `is_unallocated`; `direct_cost`, `shared_allocated` (`mart_department_monthly`, 0.00 for a month without cost); `total_cost`, `correction_cost`, `actual_cost`, `budget`, `variance_amount`, `variance_pct` (percent), `prior_month_cost`, `mom_change_amount`, `mom_change_pct` (percent), all from `mart_budget_variance`; `budget_status` (`no budget` when the budget is NULL, else `over budget` / `under budget` / `on budget` by the sign of `variance_amount`; the findings and their thresholds stay in the report); `share_of_month_total` (a fraction, 0.14 = 14%) |
+| `rpt_service_month` | billing_month x billing_currency x cost_metric x provider_name x service_category x service_name x charge_category x charge_class | `mart_cost_monthly` with sub-accounts and sources summed away. `line_count`; `cost` (`billed_cost` in the BilledCost rows, `effective_cost` in the EffectiveCost rows). Per month and metric it sums to the `staged` total of `mart_reconciliation` |
+| `rpt_daily_cost` | charge_date x billing_currency x cost_metric x department | `mart_daily_anomalies` without `trailing_stddev`, plus `month_start` (of the charge month) and `is_spike`. `is_spike` uses the rule the report uses for `daily_spike` findings: `spike_condition()` in `variancelens/variance/analysis.py`, thresholds from `config/variance_thresholds.yaml`, written into the view when it is built. After a threshold change, run `make rebuild` |
+| `rpt_shared_breakdown` | as `mart_shared_breakdown` | `month_start` plus every `mart_shared_breakdown` column except `rules_version` |
+| `rpt_ai_spend` | as `mart_ai_spend` | `month_start` plus `mart_ai_spend` (`token_lines` as integer) |
+| `rpt_data_freshness` | one row per raw table in `raw_load_manifest` | `table_name`, `source_file`, `data_source`, `row_count`, `loaded_at`. Billing tables also have `first_billing_month`, `last_billing_month` and `staged_lines` from `stg_billing`; for the budget these are NULL |
+
 ### Report outputs and LLM usage log (generated, git-ignored)
 
 JSON contracts (REQ-020): every document below, and the stdout of `rebuild`,

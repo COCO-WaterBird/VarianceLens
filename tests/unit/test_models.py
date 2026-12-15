@@ -137,7 +137,7 @@ def test_registry_covers_every_model_file_ac_req_004_1() -> None:
     """AC-REQ-004-1: every staging and mart file is in the registry, and only those."""
     on_disk = sorted(
         str(p.relative_to(SQL_DIR))
-        for folder in ("staging", "marts")
+        for folder in ("staging", "marts", "reporting")
         for p in (SQL_DIR / "variancelens" / folder).glob("*.sql")
     )
     assert on_disk == sorted(m.path for m in MODELS)
@@ -225,12 +225,19 @@ def table_fingerprint(wh: DuckDBWarehouse) -> dict[str, tuple]:
             "mart_shared_breakdown": "shared_amount",
             "mart_daily_anomalies": "cost",
             "mart_ai_spend": "cost",
+            "rpt_department_month": "total_cost",
+            "rpt_service_month": "cost",
+            "rpt_daily_cost": "cost",
+            "rpt_shared_breakdown": "shared_amount",
+            "rpt_ai_spend": "cost",
         }.get(name)
         if amount:
             return (
                 f"SUM(CASE WHEN cost_metric = 'BilledCost' THEN {amount} END), "
                 f"SUM(CASE WHEN cost_metric = 'EffectiveCost' THEN {amount} END)"
             )
+        if name == "rpt_data_freshness":  # no money: the staged line count of the billing sources
+            return "SUM(staged_lines), SUM(row_count)"
         return "SUM(billed_cost), SUM(effective_cost)"
 
     return {m.name: tuple(wh.query(f"SELECT COUNT(*), {metrics(m.name)} FROM {wh.table(m.name)}")[0]) for m in MODELS}
@@ -255,6 +262,13 @@ def test_models_run_twice_give_same_counts_and_totals_ac_req_004_3() -> None:
     # Layers raw, staged, mart_cost_monthly, allocated: once per source and once as 'ALL' (8 x the total);
     # department: 'ALL' only (1 x). 104 rows = (2 sources + ALL) x 4 months x 4 layers x 2 metrics + 4 x 2.
     assert first["mart_reconciliation"][0] == 104
+    # Reporting views (REQ-018) repeat their marts' figures: same rows, same totals per metric.
+    assert first["rpt_department_month"] == first["mart_budget_variance"]
+    assert first["rpt_service_month"][1:] == first["stg_billing"][1:]
+    assert first["rpt_daily_cost"] == first["mart_daily_anomalies"]
+    assert first["rpt_shared_breakdown"] == first["mart_shared_breakdown"]
+    assert first["rpt_ai_spend"] == first["mart_ai_spend"]
+    assert first["rpt_data_freshness"] == (3, 663, 683)  # 646 + 17 staged lines; 646 + 17 + 20 rows loaded
     assert all(abs(t - 9 * staged_total) < Decimal("0.01") for t in first["mart_reconciliation"][1:])
 
 

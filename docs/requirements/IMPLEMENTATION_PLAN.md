@@ -204,7 +204,7 @@ report end to end on the sandbox.
 | 6 | REQ-016 Error Handling & Recovery | bounded retry on transient delivery errors; safe rerun | G-15 | S |
 | 7 | REQ-015 Workflow Monitoring | per-step run log, coverage window and source status | G-13, G-14 | S |
 | 8 | REQ-014 Workflow Automation | weekly cron plus monthly close, manual dispatch, WIF | G-17 | S |
-| 9 | REQ-018 Looker Studio Integration | marts and build sheet on the sandbox | none | S |
+| 9 | REQ-018 Looker Studio Integration | marts and build sheet on the sandbox. As built (2026-12-14): six read-only `rpt_*` views in `sql/variancelens/reporting/` (long format, one row per cost metric, `month_start` DATE, no ids), registered last in `MODELS`; the daily-spike rule shared with the report through `spike_condition`; `docs/looker_studio.md` rewritten as the build sheet for these views; dashboard itself not built (manual, after the sandbox run) | none | S |
 | also | REQ-007 / REQ-002 extensions | sharing modes and pools; focus-validator 2.3.0 | G-09, G-08 | M |
 | also | NFR-002 | log redaction | G-18 | S |
 
@@ -293,7 +293,7 @@ Order: reports before delivery, delivery before automation.
 | 6 | REQ-016 Error Handling & Recovery | exceptions, exit codes, alerts, safe rerun. As built: retry policy `config/delivery.yaml` (transient vs permanent errors, backoff, Retry-After) for `notify` and alerts, `attempts` in `notify_summary` 1.1; outputs written atomically (`variancelens.files`); missing tables fail fast with `make rebuild` instead of a data-quality block; runbook section 14 recovery procedure. No resume from a step (REQ-015) |
 | 7 | REQ-015 Workflow Monitoring | per-step run log; daily checks-only run. As built: every command appends a `step_record` to `runs/variancelens/steps.jsonl` (G-14); `status --month` prints each step's last outcome, each source's coverage of the month from SQL (G-13), the checks and the next action, exit 0 / 1 / 2; no `--resume-from` (the commands are separate steps; `status` names the one to rerun); the daily schedule is REQ-014 |
 | 8 | REQ-014 Workflow Automation | weekly GitHub Actions schedule, manual dispatch, Workload Identity Federation. As built: `.github/workflows/variancelens.yml` (daily `status`, Monday month-to-date, close on the 3rd, dispatch with mode, month and model; delivery and step logs carried between runs in the Actions cache), command `month --pick previous|latest`; backend from `VARIANCELENS_BACKEND` (DuckDB until set); `monthly_report.yml` manual only (owner decisions 2026-12-14) |
-| 9 | REQ-018 Looker Studio Integration | marts and build sheet |
+| 9 | REQ-018 Looker Studio Integration | marts and build sheet. As built: six `rpt_*` views over the marts for Looker Studio (single-select cost metric, spike flag from the report rule, data freshness); build sheet in `docs/looker_studio.md`; the dashboard is built by hand after the sandbox run |
 
 Gate: every P1 row Done; one scheduled run delivers a report end to end.
 

@@ -87,6 +87,24 @@ def anomaly_context(wh: Warehouse) -> dict[str, Any]:
     return {"baseline_days": load_thresholds().spike_baseline_days}
 
 
+def spike_condition(th: Thresholds) -> str:
+    """The SQL condition of a daily spike on ``mart_daily_anomalies`` columns (REQ-010).
+
+    The one definition: the report's findings (``_daily_spikes``) and the dashboard's ``is_spike``
+    (``rpt_daily_cost``, REQ-018) both use it, so the two always flag the same days. A flat baseline
+    (standard deviation 0) has no z-score and counts as infinite.
+    """
+    return (
+        f"baseline_days >= {th.spike_min_baseline_days} AND excess_cost >= {th.spike_min_amount} "
+        f"AND (trailing_stddev = 0 OR z_score >= {th.spike_min_z})"
+    )
+
+
+def spike_context(wh: Warehouse) -> dict[str, Any]:
+    """Template context of ``rpt_daily_cost``: the spike condition with the committed thresholds."""
+    return {"spike_condition": spike_condition(load_thresholds())}
+
+
 def classify(row: dict[str, Any], th: Thresholds) -> list[tuple[str, str]]:
     """``[(kind, severity)]`` for one department-month. Both the percentage and the amount must be met."""
     pct, amount = row.get("variance_pct"), row.get("variance_amount")
@@ -350,10 +368,7 @@ def _daily_spikes(
             "excess_cost": "excess_cost",
             "z_score": "z_score",
         },
-        f"FROM {table} WHERE {where} AND baseline_days >= {th.spike_min_baseline_days} "
-        f"AND excess_cost >= {th.spike_min_amount} "
-        f"AND (trailing_stddev = 0 OR z_score >= {th.spike_min_z}) "
-        "ORDER BY excess_cost DESC, charge_date, department",
+        f"FROM {table} WHERE {where} AND {spike_condition(th)} ORDER BY excess_cost DESC, charge_date, department",
     )
     spikes = [
         {

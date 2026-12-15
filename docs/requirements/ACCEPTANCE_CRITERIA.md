@@ -504,7 +504,54 @@ Out of scope: resuming from a step (OPS-03, REQ-015) and the old
   month and runbook section 1. The exit codes 0 / 1 / 2 are unchanged.
   `docs/runbook.md` describes how to recover a failed monthly run step by
   step.
-* **AC-REQ-018** Looker Studio Integration: TODO.
+### REQ-018 Looker Studio Integration (written 2026-12-14)
+
+Scope: reporting-ready BigQuery views for a Looker Studio dashboard, and the
+build sheet that recreates it.
+
+Out of scope:
+* **Building the dashboard.** It is made in the Looker Studio web UI by the
+  owner, on the sandbox, once BigQuery is set up.
+* **AI commentary and own LLM usage in the warehouse.** They live in JSON
+  files (C-07).
+
+* **AC-REQ-018-1** `make rebuild` creates six read-only views (`CREATE OR
+  REPLACE VIEW`, no DML) in the dataset, registered after the marts:
+  `rpt_department_month`, `rpt_service_month`, `rpt_daily_cost`,
+  `rpt_shared_breakdown`, `rpt_ai_spend`, `rpt_data_freshness`. Each
+  renders and parses as BigQuery SQL. A second rebuild gives the same rows
+  and totals.
+* **AC-REQ-018-2** Every view keeps a fixed, documented column list:
+  * a `DATE` column for Looker's date controls (`month_start`, or
+    `charge_date` too);
+  * money as exact decimals;
+  * a `cost_metric` column wherever there is money, one row per metric;
+  * no account, resource, line or commitment ids and no tags.
+* **AC-REQ-018-3** The views repeat the marts' figures and add none. On the
+  sample:
+  * **Marketing, 2026-11, EffectiveCost:** actual 627.26, budget 410.00,
+    variance 217.26, `over budget`; direct plus shared equals total for
+    every row.
+  * **`rpt_service_month`:** per month and metric, the sum equals the staged
+    total of `mart_reconciliation`.
+  * **`rpt_shared_breakdown`:** sums to `shared_allocated` within 0.01.
+  * **`rpt_daily_cost.is_spike`:** flags exactly the days the report's
+    `daily_spike` findings name, for every month and both metrics, because
+    both use one rule (`spike_condition`). On the sample that is SRE on
+    2026-11-18 only.
+  * **`rpt_data_freshness`:** FOCUS 646 rows, 2026-08 to 2026-11; GCP 17;
+    budget 20.
+* **AC-REQ-018-4** `docs/looker_studio.md` is a build sheet for the
+  `variancelens` dataset. It covers:
+  * the data sources and their field types;
+  * a single-select `cost_metric` control, defaulting to EffectiveCost, so
+    the two metrics are never added together;
+  * one page specification per view;
+  * least-privilege sharing;
+  * the sandbox's 60-day expiry, covered by the scheduled rebuild (REQ-014).
+
+  Every `rpt_` view is in the sheet, and every `view.column` it names
+  exists.
 
 ### REQ-020 API and JSON Integration (written 2026-12-14)
 
