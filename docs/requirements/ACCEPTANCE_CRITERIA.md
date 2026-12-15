@@ -330,7 +330,72 @@ Scope:
     run's exit code.
   * With nothing configured, the alert is only logged.
 
-* **AC-REQ-014** Workflow Automation: TODO.
+### REQ-014 Workflow Automation and Scheduling (written 2026-12-14)
+
+Scope: a GitHub Actions workflow for the `variancelens` package.
+
+Owner decisions (2026-12-14):
+* The old `monthly_report.yml` keeps manual runs only. It failed daily at
+  sign-in, and two schedules would send two reports for one month.
+* The backend comes from the repository variable `VARIANCELENS_BACKEND`.
+  Until it is set to `bigquery`, runs use a throwaway DuckDB file.
+
+Out of scope:
+* the first BigQuery sandbox run (the owner, at the gate);
+* delivery to real channels;
+* Docker.
+
+* **AC-REQ-014-1** `.github/workflows/variancelens.yml` runs on schedule.
+  Each cron maps to exactly one mode:
+  * daily 13:00 UTC: `status`;
+  * Mondays 14:00 UTC: `weekly` (month to date);
+  * the 3rd at 15:00 UTC: `close` (the previous month).
+
+  Manual dispatch takes `mode` (`status`, `weekly`, `close`), an optional
+  `month` and an optional `model`. One run at a time: queued, never
+  cancelled. Timeout 30 minutes.
+* **AC-REQ-014-2** Each run does these steps in order:
+  1. Install the locked dependencies (no dev group).
+  2. Sign in with Workload Identity Federation, only when the backend is
+     `bigquery`. Restore the delivery log and step log of the previous run
+     from the Actions cache, so a report already sent is not sent again and
+     `status` sees earlier runs. They are saved again at the end of every
+     run.
+  3. Rebuild every table from `data/sample/`.
+  4. Choose the month: the input, else `month --pick previous` for `close`
+     and `month --pick latest` otherwise. It is validated as `YYYY-MM`.
+  5. For `weekly` and `close`: run `report`, `showback` and `notify`.
+  6. Run `status`, also after a failed step. Its JSON goes to
+     `outputs/variancelens/status_<month>.json` and its problems, warnings
+     and next action to the job summary.
+  7. Upload `outputs/variancelens/` and `runs/variancelens/` (with the step
+     log) for 90 days.
+  8. On failure, alert the alert webhook (else the report webhook), if one
+     is set.
+
+  Every `variancelens` command in the workflow parses with the package's
+  command line, and a failing command fails its step (`pipefail`).
+* **AC-REQ-014-3** Safe configuration:
+  * permissions are `contents: read` and `id-token: write` only;
+  * secrets and dispatch inputs reach scripts only through `env`, never
+    written into a script;
+  * no key file and no `credentials_json`;
+  * the backend defaults to `duckdb` and the model to `offline`, so a run
+    needs no secret;
+  * the old workflow has no schedule left.
+* **AC-REQ-014-4** `python -m variancelens month --pick previous|latest`
+  prints only the month and is not recorded in the step log.
+  * `previous`: the calendar month before today, in UTC. 2026-12-03 gives
+    2026-11, and 2027-01-15 gives 2026-12.
+  * `latest`: the latest billing month in `stg_billing`; on the sample,
+    2026-11.
+  * Without tables it exits 1, naming `make rebuild`.
+* **AC-REQ-014-5** The `weekly` and `close` command sequences, taken from
+  the workflow file, run locally on DuckDB with the offline model: every
+  command exits 0 and `status` is healthy.
+
+  A scheduled or dispatched run on GitHub is recorded as evidence after the
+  merge, since schedules run only from the default branch.
 ### REQ-015 Workflow Monitoring (written 2026-12-14)
 
 Scope: the `variancelens` commands. Covers a run record per step (OPS-03,

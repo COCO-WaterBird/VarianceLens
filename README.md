@@ -174,17 +174,22 @@ prompts/      variance_summary.md (versioned prompt)
 tests/        allocation, variance, verification, prompt format, LLM caps, data quality,
               BigQuery SQL parsing, known anomalies end to end
 docs/         architecture, runbook, data dictionary, Looker Studio build sheet
-.github/workflows/  ci.yml (tests + pipeline + focus-validator), monthly_report.yml
-                    (daily checks, monthly report, Workload Identity Federation)
+.github/workflows/  ci.yml (tests + pipeline + focus-validator), variancelens.yml
+                    (daily status, weekly and month-end reports), monthly_report.yml
+                    (old pipeline, manual runs only)
 ```
 
 ## Scheduling and alerts
 
-`monthly_report.yml` refreshes data and runs the checks daily, and sends the
-report on the 3rd of each month. It signs in to GCP with Workload Identity
-Federation (`scripts/setup_gcp_wif.sh` sets it up): no key file exists
-anywhere. A blocking data-quality failure stops the report; a failed
-verification or a cost cap sends the data-only report; both alert Slack.
+`variancelens.yml` rebuilds every table from `data/sample/` on each run and
+then runs `status` daily, a month-to-date report, showback and notification
+every Monday, and the previous month's on the 3rd (runbook section 16). The
+warehouse is the repository variable `VARIANCELENS_BACKEND`: `bigquery`,
+signed in with Workload Identity Federation (`scripts/setup_gcp_wif.sh`; no
+key file anywhere), or a throwaway DuckDB file while it is unset. A blocking
+data-quality failure stops the report; a failed verification or a cost cap
+sends the data-only report; both alert Slack. The old `monthly_report.yml`
+(`finops_reporter`) now runs only by hand.
 
 ## Third-party code and data
 
