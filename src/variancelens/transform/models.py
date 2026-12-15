@@ -1,4 +1,4 @@
-"""The model registry: every staging and mart table, in build order (REQ-004).
+"""The model registry: every staging and mart table and reporting view, in build order (REQ-004, REQ-018).
 
 Each model is one SQL file under ``sql/variancelens/`` that creates or replaces
 exactly one table (or view) named like the file. ``depends_on`` lists the
@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..variance.analysis import anomaly_context
+from ..variance.analysis import anomaly_context, spike_context
 from ..warehouse import Warehouse
 from .allocate import allocation_context
 from .staging import staging_context
@@ -84,6 +84,21 @@ MODELS: tuple[Model, ...] = (
             "mart_cost_allocated",
             "mart_department_monthly",
         ),
+    ),
+    # Reporting views for Looker Studio (REQ-018): read-only views over the marts, no new figures.
+    Model(
+        "rpt_department_month",
+        "variancelens/reporting/rpt_department_month.sql",
+        ("mart_budget_variance", "mart_department_monthly"),
+    ),
+    Model("rpt_service_month", "variancelens/reporting/rpt_service_month.sql", ("mart_cost_monthly",)),
+    Model("rpt_daily_cost", "variancelens/reporting/rpt_daily_cost.sql", ("mart_daily_anomalies",), spike_context),
+    Model("rpt_shared_breakdown", "variancelens/reporting/rpt_shared_breakdown.sql", ("mart_shared_breakdown",)),
+    Model("rpt_ai_spend", "variancelens/reporting/rpt_ai_spend.sql", ("mart_ai_spend",)),
+    Model(
+        "rpt_data_freshness",
+        "variancelens/reporting/rpt_data_freshness.sql",
+        ("raw_load_manifest", "stg_billing"),
     ),
 )
 

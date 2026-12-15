@@ -92,7 +92,7 @@ updated with evidence; remaining limitations are written down.
 * Delivery: Slack incoming webhooks (`requests`), SMTP email
 * Testing: pytest; sqlglot parses rendered SQL as BigQuery in CI
 * Conformance: FinOps Foundation `focus-validator`, in its own virtualenv (`requirements-validator.txt`)
-* Dashboard: Looker Studio on top of `finops_mart` (`docs/looker_studio.md`)
+* Dashboard: Looker Studio on the `variancelens` reporting views `rpt_*` (`docs/looker_studio.md`; the old `finops_mart` sheet is kept there as legacy)
 * Automation: GitHub Actions with Workload Identity Federation to GCP
 
 Optional dependency groups: `dev` (pytest, sqlglot, jsonschema), `llm` (litellm),
@@ -222,7 +222,7 @@ BigQuery SQL with sqlglot.
 * `config/` - `allocation_rules.yaml`, `thresholds.yaml`, `focus_validator_overrides.yaml`; `variance_thresholds.yaml`, `owners.yaml` (budget owner per department, synthetic) and `delivery.yaml` (retry policy for notifications and alerts) for `variancelens`
 * `data/` - `budget.csv` (synthetic demo, committed); `raw/` (downloads, `focus_gcp/` extract) and `synthetic/*.parquet` (generated, ignored); `synthetic/known_anomalies.json`
 * `sql/raw/`, `sql/staging/`, `sql/marts/`, `sql/checks/` - all SQL, shared by both backends
-* `sql/variancelens/` - SQL of the `variancelens` package (templates use `{{ ds }}`, `{{ MONEY }}`, `{{ TIMESTAMP }}`, `col()`, `month_str()`, `money_str()`, `month_spine()` (one row per month, so a missing month is 0, not skipped), `{{ TOLERANCE }}` = `config.RECONCILIATION_TOLERANCE`; `analysis/` holds parameterised queries run by `variancelens.variance`, thresholds in `config/variance_thresholds.yaml`, cost metric from `VARIANCELENS_COST_METRIC`); every file must render and parse as BigQuery (`tests/unit/test_sql_bigquery.py`)
+* `sql/variancelens/` - SQL of the `variancelens` package (templates use `{{ ds }}`, `{{ MONEY }}`, `{{ TIMESTAMP }}`, `col()`, `month_str()`, `money_str()`, `month_spine()` (one row per month, so a missing month is 0, not skipped), `{{ TOLERANCE }}` = `config.RECONCILIATION_TOLERANCE`; `reporting/` holds the Looker Studio views `rpt_*` (REQ-018); `analysis/` holds parameterised queries run by `variancelens.variance`, thresholds in `config/variance_thresholds.yaml`, cost metric from `VARIANCELENS_COST_METRIC`); every file must render and parse as BigQuery (`tests/unit/test_sql_bigquery.py`)
 * `src/finops_reporter/` - pipeline modules
 * `prompts/` - versioned LLM prompts (front matter with `version`); `variance_summary.md` for `finops_reporter`, `variancelens_commentary.md` for `variancelens`
 * `schemas/variancelens/` - JSON Schema (Draft 2020-12) for every JSON document `variancelens` writes or prints, plus `common.schema.json`; versions read by `src/variancelens/schemas.py`
@@ -296,6 +296,17 @@ as `CREATE OR REPLACE TABLE {{ ds }}.mart_<name> AS SELECT ...` (money as
 `src/variancelens/transform/models.py`, document it in
 `docs/data_dictionary.md`, and add a hand-calculated test (see
 `tests/unit/test_models.py`); the registry tests fail until all of this matches.
+
+A dashboard view (REQ-018) goes in `sql/variancelens/reporting/rpt_<name>.sql`:
+- Write it as `CREATE OR REPLACE VIEW {{ ds }}.rpt_<name> AS SELECT ...`.
+- Read marts (freshness: the load manifest and `stg_billing`). Compute no new figure.
+- Include `month_start` (DATE) and, wherever there is money, a `cost_metric`
+  column. No ids or tags.
+- Register it last in `MODELS`, add its columns to `VIEWS` in
+  `tests/unit/test_reporting.py`, and add it to `docs/looker_studio.md` and
+  the data dictionary.
+- A rule shared with the report (like `spike_condition`) is passed in
+  through a `context` function, never copied into the SQL.
 
 ### Adding a dialect helper
 

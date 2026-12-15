@@ -101,6 +101,7 @@ Only load jobs and DDL are used, never DML, so the BigQuery sandbox works.
 | same | `roles/bigquery.dataEditor` on `finops_raw` and `finops_mart` only | read/write only its own datasets |
 | GitHub Actions | `roles/iam.workloadIdentityUser` on that service account, via a Workload Identity Pool whose provider only accepts tokens from this repository | short-lived credentials, no key file anywhere |
 | Looker Studio viewers | `roles/bigquery.dataViewer` on `finops_mart` (or a viewer-credentials data source) | dashboards read marts, never raw |
+| Looker Studio viewers (`variancelens`, REQ-018) | `roles/bigquery.dataViewer` on the `variancelens` dataset and `roles/bigquery.jobUser` on the project, with "Viewer's credentials" data sources | the dashboard reads only the `rpt_*` views (`docs/looker_studio.md`); there are no ids or raw lines in them |
 
 Setup: `scripts/setup_gcp_wif.sh` (one-time, run by a project owner).
 

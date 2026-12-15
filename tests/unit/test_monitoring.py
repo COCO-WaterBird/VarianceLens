@@ -161,7 +161,7 @@ def test_failed_run_records_the_error_ac_req_015_1(empty: Env) -> None:
     (record,) = empty.records()
     assert (record["status"], record["exit_code"]) == ("error", 1)
     assert record["error"].startswith(
-        "report for 2026-11 failed: 14 warehouse table(s) missing in dataset variancelens: raw_focus_billing, "
+        "report for 2026-11 failed: 20 warehouse table(s) missing in dataset variancelens: raw_focus_billing, "
     )
 
 
@@ -314,7 +314,7 @@ def test_a_failed_step_until_it_is_rerun_ac_req_015_3(empty: Env) -> None:
     assert empty.run("rebuild")[0] == pipeline.EXIT_OK
     code, status = empty.status()
     assert (code, status["healthy"]) == (pipeline.EXIT_ERROR, False)
-    assert status["problems"][0].startswith("last report run error (exit 1): report for 2026-11 failed: 14 warehouse")
+    assert status["problems"][0].startswith("last report run error (exit 1): report for 2026-11 failed: 20 warehouse")
     assert status["next_action"] == (
         "rerun `python -m variancelens report --month 2026-11` once the cause is fixed (docs/runbook.md section 14)"
     )
@@ -343,7 +343,7 @@ def test_missing_tables_exit_1_ac_req_015_3(empty: Env) -> None:
     code, status = empty.status()
     assert code == pipeline.EXIT_ERROR
     assert (status["warehouse"]["tables_present"], status["sources"], status["checks"]["run"]) == (False, [], False)
-    assert status["problems"][0].startswith("14 warehouse table(s) missing in dataset variancelens")
+    assert status["problems"][0].startswith("20 warehouse table(s) missing in dataset variancelens")
     assert status["next_action"] == "run `make rebuild` (docs/runbook.md section 1)"
     assert errors("workflow_status", status) == []
 

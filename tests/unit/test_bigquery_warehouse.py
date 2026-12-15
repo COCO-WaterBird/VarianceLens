@@ -221,9 +221,20 @@ def test_rebuild_twice_gives_identical_tables_and_totals(
     # mart_shared_breakdown: 4 months x 2 metrics x 5 receiving departments x 1 pool service = 40.
     # mart_daily_anomalies: 122 days (2026-08-01..2026-11-30) x 2 metrics x 5 departments with daily usage = 1220.
     # mart_ai_spend: Vertex AI (AI department) only: 4 months x 2 metrics = 8.
+    # Reporting views (REQ-018) have their mart's rows; rpt_service_month: mart_cost_monthly without the
+    # sub-account and source columns, both metrics as rows: 9 provider x service x charge category x class groups
+    # a month (Vertex AI, BigQuery, Cloud Run, Compute Engine credit / purchase / usage, Load Balancing, Tax,
+    # Cloud Storage), + the October correction, + 2 November adjustments = 39, x 2 metrics = 78.
+    # rpt_data_freshness: one row per raw table in the manifest.
     assert summary["tables"] == {
         "mart_ai_spend": 8,
         "mart_daily_anomalies": 1220,
+        "rpt_ai_spend": 8,
+        "rpt_daily_cost": 1220,
+        "rpt_data_freshness": 3,
+        "rpt_department_month": 48,
+        "rpt_shared_breakdown": 40,
+        "rpt_service_month": 78,
         "mart_shared_breakdown": 40,
         "mart_budget_variance": 48,
         "mart_variance_drivers": 60,
