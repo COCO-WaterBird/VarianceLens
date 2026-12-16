@@ -1,0 +1,16 @@
+# One service: the VarianceLens demo on DuckDB with the offline model (ENG-03).
+#   VARIANCELENS_UID="$(id -u)" VARIANCELENS_GID="$(id -g)" docker compose run --rm variancelens
+# writes outputs/variancelens/report_2026-11.{md,json} and the showback here. No env_file and no
+# secrets: the container never sees .env (docs/runbook.md section 19).
+services:
+  variancelens:
+    build: .
+    image: variancelens:local
+    # The host user, so the files written to the mounted folders belong to you (default: the image's user).
+    user: "${VARIANCELENS_UID:-10001}:${VARIANCELENS_GID:-10001}"
+    environment:
+      VARIANCELENS_BACKEND: duckdb
+      LLM_MODEL: offline
+    volumes:
+      - ./outputs:/app/outputs
+      - ./runs:/app/runs

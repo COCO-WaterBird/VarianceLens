@@ -1,0 +1,28 @@
+# Keep secrets, local state and generated files out of the build context (NFR-002).
+# The Dockerfile copies named folders only; this list is the second guard.
+.env
+.env.*
+!.env.example
+.agent/
+.ai/
+.claude/
+.git/
+.github/
+.venv/
+.venv-*/
+**/__pycache__/
+**/.pytest_cache/
+.ruff_cache/
+outputs/
+runs/
+data/raw/
+data/synthetic/
+data/with_cloudability/
+*.duckdb
+*.duckdb.wal
+*.json.key
+*-key.json
+*credentials*.json
+*.pem
+*.p12
+*.docx

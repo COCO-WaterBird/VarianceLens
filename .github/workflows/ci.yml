@@ -33,6 +33,56 @@ jobs:
       - name: Unit tests
         run: uv run pytest tests/unit -q
 
+  # ENG-03: the demo image is built and run only here. No .env, no secrets, no credentials: the
+  # container gets the offline model and a throwaway DuckDB file (docs/runbook.md section 19).
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # The runner's own Docker config made Docker Hub answer 401 "incorrect username or password" to
+      # anonymous base-image pulls (PR #28). An empty config pulls as any fresh machine does; only the
+      # registry names that were configured are printed, never their credentials.
+      - name: Use an empty Docker config (anonymous pulls)
+        run: |
+          if [ -f "$HOME/.docker/config.json" ]; then
+            echo "runner Docker config had credentials for:"
+            jq -r '(.auths // {}) | keys[]' "$HOME/.docker/config.json"
+          fi
+          mkdir -p "$RUNNER_TEMP/docker-config"
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
+
+      - name: Build the image
+        run: docker compose build
+
+      - name: Run the demo in the container
+        run: |
+          mkdir -p outputs runs
+          VARIANCELENS_UID="$(id -u)" VARIANCELENS_GID="$(id -g)" docker compose run --rm variancelens
+          test -s outputs/variancelens/report_2026-11.md
+          test -s outputs/variancelens/report_2026-11.json
+          test -s outputs/variancelens/showback_2026-11.md
+          grep -q '"status": "verified"' outputs/variancelens/report_2026-11.json
+
+      - name: Check the image for secrets and local state
+        run: |
+          cid="$(docker create variancelens:local)"
+          docker export "$cid" > image.tar
+          docker rm "$cid"
+          docker image inspect --format '{{json .Config.Env}}' variancelens:local > image_env.json
+          python3 scripts/check_container_image.py image.tar image_env.json
+
+      - name: Upload the container's report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: container-outputs
+          path: |
+            outputs/
+            runs/
+          if-no-files-found: ignore
+
   # finops_reporter pipeline (existing): kept until its code is ported REQ by REQ.
   test:
     runs-on: ubuntu-latest
