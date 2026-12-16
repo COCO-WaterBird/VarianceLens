@@ -41,7 +41,7 @@ USER variancelens
 ENV PATH=/app/.venv/bin:$PATH \
     HOME=/tmp \
     VARIANCELENS_BACKEND=duckdb \
-    VARIANCELENS_DUCKDB_PATH=/tmp/variancelens.duckdb \
+    VARIANCELENS_DUCKDB_PATH=/tmp/demo_warehouse.duckdb \
     LLM_MODEL=offline
 
 CMD ["sh", "-c", "python -m variancelens rebuild && python -m variancelens report --month 2026-11 && python -m variancelens showback --month 2026-11"]

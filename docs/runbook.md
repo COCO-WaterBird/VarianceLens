@@ -721,6 +721,7 @@ make the files yours. Without them the container writes as user 10001.
 | build fails at `uv sync --locked`: lockfile needs to be updated | `pyproject.toml` changed without `uv lock` | run `uv lock`, commit `uv.lock` |
 | `::error::app/...: environment file` (or key file, or credential-like value) in the image check | a secret or local file reached the build context | remove it from the folder the Dockerfile copies; add its pattern to `.dockerignore`; never weaken the check |
 | `::error::image environment sets X_KEY` | a secret-named `ENV` in the Dockerfile | delete it: secrets are passed at run time, never built in |
+| exit 1, `DuckDB file /tmp/variancelens.duckdb must not be named like the dataset 'variancelens'` | `VARIANCELENS_DUCKDB_PATH` set to a file named like the dataset (DuckDB then rejects `dataset.table`) | keep the image's `/tmp/demo_warehouse.duckdb`, or any name other than the dataset |
 | the container exits 2 | a blocking check failed on `data/sample/` (section 2) | fix the sample (`scripts/make_sample.py`) |
 
 ## Escalation

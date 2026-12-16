@@ -22,7 +22,7 @@ import pytest
 import yaml
 
 from variancelens import pipeline, redaction
-from variancelens.config import ROOT
+from variancelens.config import DEFAULT_DATASET, ROOT
 
 DOCKERFILE = ROOT / "Dockerfile"
 DOCKERIGNORE = ROOT / ".dockerignore"
@@ -79,6 +79,8 @@ def test_image_runs_the_makefile_demo_offline_on_duckdb_ac_nfr_001_4() -> None:
     env = image_env()
     assert env["VARIANCELENS_BACKEND"] == "duckdb" and env["LLM_MODEL"] == "offline"
     assert env["VARIANCELENS_DUCKDB_PATH"].startswith("/tmp/")
+    # DuckDB names the catalog after the file stem; the dataset name there breaks "dataset.table" (CI run 1).
+    assert Path(env["VARIANCELENS_DUCKDB_PATH"]).stem != DEFAULT_DATASET
     assert env["PATH"].startswith("/app/.venv/bin:")
 
 
