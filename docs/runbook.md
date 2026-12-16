@@ -718,6 +718,7 @@ make the files yours. Without them the container writes as user 10001.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `PermissionError: ... /app/outputs/variancelens` | the mounted folder belongs to another user (Linux), or Docker created it as root | create `outputs/` and `runs/` first and pass `VARIANCELENS_UID` / `VARIANCELENS_GID` as above |
+| CI `Build the image` fails: `failed to fetch oauth token ... 401 Unauthorized: incorrect username or password` for `library/python` | Docker sent stale credentials from the runner's own Docker config to Docker Hub | the `Use an empty Docker config` step must run first. Its log lists the registries the runner had credentials for (names only) |
 | build fails at `uv sync --locked`: lockfile needs to be updated | `pyproject.toml` changed without `uv lock` | run `uv lock`, commit `uv.lock` |
 | `::error::app/...: environment file` (or key file, or credential-like value) in the image check | a secret or local file reached the build context | remove it from the folder the Dockerfile copies; add its pattern to `.dockerignore`; never weaken the check |
 | `::error::image environment sets X_KEY` | a secret-named `ENV` in the Dockerfile | delete it: secrets are passed at run time, never built in |

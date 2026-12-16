@@ -41,6 +41,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The runner's own Docker config made Docker Hub answer 401 "incorrect username or password" to
+      # anonymous base-image pulls (PR #28). An empty config pulls as any fresh machine does; only the
+      # registry names that were configured are printed, never their credentials.
+      - name: Use an empty Docker config (anonymous pulls)
+        run: |
+          if [ -f "$HOME/.docker/config.json" ]; then
+            echo "runner Docker config had credentials for:"
+            jq -r '(.auths // {}) | keys[]' "$HOME/.docker/config.json"
+          fi
+          mkdir -p "$RUNNER_TEMP/docker-config"
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
+
       - name: Build the image
         run: docker compose build
 

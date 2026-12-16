@@ -130,11 +130,15 @@ def test_ci_builds_runs_and_checks_the_image_ac_nfr_001_4() -> None:
     steps = {s.get("name", s.get("uses")): s for s in job["steps"]}
     assert list(steps) == [
         "actions/checkout@v4",
+        "Use an empty Docker config (anonymous pulls)",
         "Build the image",
         "Run the demo in the container",
         "Check the image for secrets and local state",
         "Upload the container's report",
     ]
+    empty_config = steps["Use an empty Docker config (anonymous pulls)"]["run"]
+    assert 'echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"' in empty_config
+    assert "keys[]" in empty_config and "cat " not in empty_config  # registry names only, never credentials
     assert steps["Build the image"]["run"] == "docker compose build"
     run = steps["Run the demo in the container"]["run"]
     assert "docker compose run --rm variancelens" in run
