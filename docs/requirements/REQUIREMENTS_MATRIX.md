@@ -172,11 +172,17 @@ window and status guard in `tests/unit/test_notify.py`, deliver job in
 from the workflow file (prepare's commands, then deliver's `notify` with the window) run
 on DuckDB offline at exit 0 with `status` healthy. Not run on GitHub: no reviewers are set
 on `variancelens-delivery` yet.
-E30 (2026-12-16, ENG-03 under NFR-001 / NFR-002) `uv run pytest -q` -> 671 passed, 1 skipped
-(20 in `tests/unit/test_container.py`), `make lint` clean. Docker was not used locally (built
+E30 (2026-12-16, ENG-03 under NFR-001 / NFR-002) `uv run pytest -q` -> 672 passed, 1 skipped
+(21 in `tests/unit/test_container.py`), `make lint` clean. Docker was not used locally (built
 only in CI): the files the Dockerfile copies, put alone in an empty folder, ran its command
 (rebuild, report and showback for 2026-11 on DuckDB, offline) at exit 0 with a verified
-report. The image build and run are evidenced by the `container` CI job of the PR.
+report. CI run 49903657278 (PR #28, commit c5ea272): `container` built `variancelens:local`,
+the demo wrote `report_2026-11.{md,json}` (status verified) and `showback_2026-11.{md,json}`
+to the mounted `outputs/`, and the image check passed. Earlier runs on the PR found three
+problems, each fixed with a test: the DuckDB file was named like the dataset; the runner's
+stored Docker Hub credentials (`https://index.docker.io/v1/`) made anonymous pulls fail with
+401 (now an empty `DOCKER_CONFIG`); the python image's public `GPG_KEY` was flagged (now the
+only allowed name).
 
 ## Matrix
 
