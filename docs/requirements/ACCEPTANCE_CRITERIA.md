@@ -654,10 +654,54 @@ versioned contracts. An HTTP API is out of scope (files and stdout only).
   are unchanged. The report's facts equal the printed variance facts plus
   the data source and finding ids. A showback rerun is still byte-identical.
 
-## P2: Milestone 3 (stubs)
+## P2: Milestone 3
 
-* **AC-REQ-017** Cost Forecasting: TODO (first-draft VAR-07 criteria below
-  are a starting point).
+### REQ-017 Cost Forecasting
+
+A month-end forecast of a month still in progress, computed in SQL
+(`mart_forecast`) as a baseline: no model and no LLM. Tests:
+`tests/unit/test_forecast.py`.
+
+* **AC-REQ-017-1** Run-rate forecast against the budget.
+  * Forecast = cost to date + projected direct cost + projected shared cost.
+  * Projected direct cost = mean daily usage over the last `run_rate_days`
+    days (7 in `config/variance_thresholds.yaml`) × the days left in the
+    billing period. Fewer days are used when fewer have passed.
+  * Given 10 of 30 days at $100/day plus a $50 purchase, a $105 pool share to
+    date, a $210 projected pool share and a $3,000 budget: the forecast is
+    $3,365, +$365 (12.2%).
+  * The department is flagged as forecast over budget only when both
+    `budget_variance.over_budget` thresholds hold (10% and $100). A
+    department at −3.0% is not flagged.
+  * The run rate uses the last 7 days: 50/day, where the month-to-date mean
+    would give 35/day.
+* **AC-REQ-017-2** Shared pools and one-off charges.
+  * A spread pool's projected usage is split with this month's allocation
+    weights (3 : 1 gives $210 and $70). The pool has no row of its own.
+  * The month's forecast total equals the cost to date plus every allocated
+    department's run rate × the days left ($1,540 + 20 × $164 = $4,820).
+  * Purchases, monthly fees, credits and corrections for earlier periods are
+    never extrapolated. A correction is not counted in the cost to date.
+* **AC-REQ-017-3** Trailing mean.
+  * Each row gives the mean current-period cost of up to `trailing_months` (3)
+    previous months, and how many months that is.
+  * 900, 1,200 and 1,500 give 1,200 (3 months). The second month gives 900
+    (1 month). The first month gives none (0 months).
+* **AC-REQ-017-4** Availability, contract and exit codes.
+  * No forecast for a complete month (charges cover the billing period: actuals
+    are final) or for a month without daily usage. The JSON says which, and
+    its sections are empty. The sample's 2026-11 is complete.
+  * `forecast --month [--metric]` prints the JSON (schema `forecast` 1.0). It
+    names the metric and the currency, carries the thresholds version and has
+    no account, resource or line IDs.
+  * The month's cost to date reconciles with the staged bill within 0.01.
+  * Exit codes: 0 forecast or no forecast; 1 no data for the month or
+    missing tables; 2 a blocking check or reconciliation failure.
+  * The step is recorded as `forecast` (`step_record` and `workflow_status`
+    1.1).
+
+### Stubs
+
 * **AC-REQ-019** Cloudability-format CSV import: TODO.
 
 ---

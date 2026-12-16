@@ -31,6 +31,12 @@ files are identical on every rerun with the same data.
 month's AI spend as JSON: AI services in the bill, and VarianceLens's own LLM
 calls, never added together.
 
+``python -m variancelens forecast --month YYYY-MM [--metric]`` (REQ-017) does
+the same checks and prints the month-end forecast of a month in progress as
+JSON (``mart_forecast``: run rate, shared pools, trailing mean, against the
+budget). A complete month or one without daily usage has no forecast, and the
+JSON says why.
+
 ``python -m variancelens notify --month YYYY-MM [--force-send]`` (REQ-013)
 reads ``report_<month>.json`` and sends its notification (figures from the
 facts, an owner per finding) to Slack and email; with neither configured it
@@ -78,6 +84,7 @@ from .transform.models import build_models, require_tables
 from .transform.quality import CheckResult, blocking_failures, run_checks
 from .variance.ai_spend import ai_spend
 from .variance.analysis import ReconciliationError, find_variances, period_over_period, shift_month, to_json
+from .variance.forecast import forecast
 from .warehouse import Warehouse, connect
 
 log = logging.getLogger(__name__)
@@ -158,6 +165,11 @@ def build_parser() -> argparse.ArgumentParser:
     ai_cmd.add_argument("--month", required=True, help="billing month, YYYY-MM")
     ai_cmd.add_argument("--metric", choices=COST_METRICS, help="default: VARIANCELENS_COST_METRIC")
     ai_cmd.add_argument("--usage-log", type=Path, default=RUNS_DIR / "llm_usage.jsonl")
+    forecast_cmd = sub.add_parser(
+        "forecast", help="print the month-end cost forecast of a month in progress as JSON (after rebuild)"
+    )
+    forecast_cmd.add_argument("--month", required=True, help="billing month, YYYY-MM")
+    forecast_cmd.add_argument("--metric", choices=COST_METRICS, help="default: VARIANCELENS_COST_METRIC")
     notify_cmd = sub.add_parser(
         "notify", help="send the month's report notification to Slack and email (dry run when none is configured)"
     )
@@ -256,6 +268,8 @@ def _command(args: argparse.Namespace, settings: Settings) -> int:
         return _showback(wh, args.month, args.out_dir)
     if args.command == "ai-spend":
         return _ai_spend(wh, args.month, args.metric or settings.cost_metric, args.usage_log)
+    if args.command == "forecast":
+        return _forecast(wh, args.month, args.metric or settings.cost_metric)
     if args.command == "variance":
         return _variance(wh, args.month, args.metric or settings.cost_metric, args.period_months)
     try:
@@ -382,6 +396,23 @@ def _ai_spend(wh: Warehouse, month: str, metric: str, usage_log: Path) -> int:
     finally:
         wh.close()
     print(to_json(stamp("ai_spend", facts)))
+    return EXIT_OK
+
+
+def _forecast(wh: Warehouse, month: str, metric: str) -> int:
+    try:
+        if _blocked(wh):
+            return EXIT_DQ
+        facts = forecast(wh, month, metric)
+    except ReconciliationError as exc:
+        log.error("%s; no forecast is reported", exc)
+        return EXIT_DQ
+    except Exception as exc:
+        log.error("forecast for %s failed: %s (run `make rebuild` first if tables are missing)", month, exc)
+        return EXIT_ERROR
+    finally:
+        wh.close()
+    print(to_json(stamp("forecast", facts)))
     return EXIT_OK
 
 

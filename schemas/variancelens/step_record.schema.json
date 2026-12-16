@@ -21,9 +21,9 @@
   "additionalProperties": false,
   "properties": {
     "schema": { "const": "step_record" },
-    "schema_version": { "const": "1.0" },
+    "schema_version": { "const": "1.1" },
     "run_id": { "description": "Identifies this command run; not the report's run_id.", "type": "string", "pattern": "^[0-9a-f]{12}$" },
-    "step": { "enum": ["rebuild", "variance", "report", "showback", "ai-spend", "notify", "evals"] },
+    "step": { "enum": ["rebuild", "variance", "report", "showback", "ai-spend", "forecast", "notify", "evals"] },
     "report_month": {
       "description": "The --month argument; null for rebuild and evals.",
       "oneOf": [{ "$ref": "urn:variancelens:schema:common#/$defs/month" }, { "type": "null" }]

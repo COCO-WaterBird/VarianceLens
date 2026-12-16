@@ -27,6 +27,7 @@ DOCUMENTS = (
     "run",
     "showback",
     "ai_spend",
+    "forecast",
     "rebuild_summary",
     "evals_summary",
     "llm_usage_record",

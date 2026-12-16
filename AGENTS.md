@@ -139,6 +139,7 @@ uv run python -m variancelens variance --month 2026-11     # variancelens: varia
 uv run python -m variancelens report --month 2026-11 --model offline-faulty   # variancelens: report with verified AI commentary, or data only + alert (offline | offline-flaky | offline-faulty | LiteLLM name)
 uv run python -m variancelens showback --month 2026-11     # variancelens: department showback (direct / shared / total per metric, shared breakdown); exit 2 if a check or a total fails
 uv run python -m variancelens ai-spend --month 2026-11     # variancelens: AI services in the bill + own LLM usage (estimated USD), JSON on stdout (--metric, --usage-log); exit 2 if a check fails
+uv run python -m variancelens forecast --month 2026-12     # variancelens: month-end forecast of a month in progress (run rate, shared pools, trailing mean vs budget), JSON on stdout (--metric); none for a complete month; exit 2 if a check or the total fails
 uv run python -m variancelens month --pick latest          # variancelens: the month a scheduled run uses (previous = month before today, latest = in the data)
 uv run python -m variancelens status --month 2026-11       # variancelens: workflow status (last run of each step, sources, checks, next action); changes nothing; exit 1 / 2 when unhealthy
 uv run python -m variancelens notify --month 2026-11       # variancelens: report notification to Slack / email with an owner per finding; dry run (outbox_<month>.json) when none configured; skips a report already sent (--force-send); exit 1 if a channel fails
@@ -339,6 +340,12 @@ Edit `config/thresholds.yaml` and bump its `version`. A finding needs both the
 percentage and the dollar condition. Then run `pytest tests/test_variance.py`
 and `pytest tests/test_known_anomalies.py` (5 of 5 detected, 0 false alerts in
 2026-08 must still hold).
+
+In the `variancelens` package: edit `config/variance_thresholds.yaml`
+(budget variance, month over month, daily spikes, `forecast`) and bump its
+`version`. The eval cases carry that version, so rewrite them with
+`uv run python scripts/make_eval_cases.py`, check that the diff is only what
+you meant, and run `make evals`.
 
 ### Changing the prompt or commentary shape
 

@@ -4,6 +4,12 @@ One line per change or fix. Newest first.
 
 ## 2026-12-15
 
+- REQ-017: month-end cost forecast, a baseline computed in SQL (no model, no LLM).
+  - New mart `mart_forecast` per department, month and metric. Forecast = cost to date + daily usage over the last 7 days, per day, x days left in the billing period + each spread pool's projection, split by its allocation weights. Also gives the budget variance and the mean of up to 3 previous months.
+  - Only months whose charges do not yet cover the billing period get a forecast. Fees, purchases, credits and corrections are never extrapolated.
+  - New command `forecast --month [--metric]` prints JSON (schema `forecast` 1.0). It flags a department forecast over budget with the existing over-budget thresholds and says why when there is no forecast (the committed sample has only complete months). It is a recorded step: `step_record` and `workflow_status` 1.1.
+  - `config/variance_thresholds.yaml` version 3 adds `forecast` (`run_rate_days` 7, `trailing_months` 3). The eval cases were regenerated; only their `thresholds_version` changed.
+  - Acceptance criteria AC-REQ-017-1..4 written [REQ-017].
 - NFR-002 (G-18): secrets are redacted from everything `variancelens` logs.
   - The new `variancelens.redaction` replaces with `[redacted]`: the settings' webhook URLs and SMTP password; the values of environment and `.env` variables named `*_KEY`, `*_TOKEN`, `*_SECRET`, `*PASSWORD` or `*_WEBHOOK_URL`; and credential-like text (Slack webhooks, `user:password@` in URLs, Bearer tokens, `api_key=` pairs, `sk-` / `AIza` / `xox?-` / `gh?_` keys).
   - The CLI installs it before anything logs, as a log-record factory. Every record is redacted, from any library and including tracebacks, before the console, the step record or a test capture sees it; an uncaught traceback is printed redacted.

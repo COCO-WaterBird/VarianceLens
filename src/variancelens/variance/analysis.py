@@ -49,6 +49,9 @@ class Thresholds:
     spike_min_baseline_days: int = 7
     spike_min_z: Decimal = Decimal("4.0")
     spike_min_amount: Decimal = Decimal("40")
+    # Month-end forecast (REQ-017); defaults equal config/variance_thresholds.yaml version 3.
+    forecast_run_rate_days: int = 7
+    forecast_trailing_months: int = 3
 
 
 def load_thresholds(path: Path = VARIANCE_THRESHOLDS_FILE) -> Thresholds:
@@ -64,6 +67,10 @@ def load_thresholds(path: Path = VARIANCE_THRESHOLDS_FILE) -> Thresholds:
     baseline_days, min_baseline_days = int(spike["baseline_days"]), int(spike["min_baseline_days"])
     if not 1 <= min_baseline_days <= baseline_days:
         raise ValueError(f"{path}: daily_anomaly needs 1 <= min_baseline_days <= baseline_days")
+    forecast = cfg.get("forecast") or {}
+    run_rate_days, trailing_months = int(forecast.get("run_rate_days", 7)), int(forecast.get("trailing_months", 3))
+    if run_rate_days < 1 or trailing_months < 1:
+        raise ValueError(f"{path}: forecast needs run_rate_days >= 1 and trailing_months >= 1")
 
     return Thresholds(
         version=str(cfg["version"]),
@@ -79,12 +86,20 @@ def load_thresholds(path: Path = VARIANCE_THRESHOLDS_FILE) -> Thresholds:
         spike_min_baseline_days=min_baseline_days,
         spike_min_z=d(spike["min_z_score"]),
         spike_min_amount=d(spike["min_amount"]),
+        forecast_run_rate_days=run_rate_days,
+        forecast_trailing_months=trailing_months,
     )
 
 
 def anomaly_context(wh: Warehouse) -> dict[str, Any]:
     """Template context of ``mart_daily_anomalies``: the baseline window from the thresholds file."""
     return {"baseline_days": load_thresholds().spike_baseline_days}
+
+
+def forecast_context(wh: Warehouse) -> dict[str, Any]:
+    """Template context of ``mart_forecast`` (REQ-017): run-rate window and trailing months."""
+    th = load_thresholds()
+    return {"run_rate_days": th.forecast_run_rate_days, "trailing_months": th.forecast_trailing_months}
 
 
 def spike_condition(th: Thresholds) -> str:

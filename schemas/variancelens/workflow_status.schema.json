@@ -23,7 +23,7 @@
   "additionalProperties": false,
   "properties": {
     "schema": { "const": "workflow_status" },
-    "schema_version": { "const": "1.0" },
+    "schema_version": { "const": "1.1" },
     "report_month": { "$ref": "urn:variancelens:schema:common#/$defs/month" },
     "checked_at": { "description": "ISO 8601 with UTC offset.", "type": "string", "format": "date-time" },
     "healthy": { "description": "true when there is no problem; warnings allowed.", "type": "boolean" },
@@ -79,7 +79,7 @@
         "required": ["step", "last_status", "run_id", "finished_at", "duration_seconds", "exit_code", "error"],
         "additionalProperties": false,
         "properties": {
-          "step": { "enum": ["rebuild", "variance", "report", "showback", "ai-spend", "notify", "evals"] },
+          "step": { "enum": ["rebuild", "variance", "report", "showback", "ai-spend", "forecast", "notify", "evals"] },
           "last_status": { "enum": ["ok", "blocked", "error", "not_run"] },
           "run_id": { "type": ["string", "null"] },
           "finished_at": { "type": ["string", "null"] },

@@ -42,7 +42,7 @@ from .warehouse import Warehouse
 log = logging.getLogger(__name__)
 
 # Every monitored command, in workflow order. ``status`` itself is not recorded: it only reads.
-STEPS = ("rebuild", "variance", "report", "showback", "ai-spend", "notify", "evals")
+STEPS = ("rebuild", "variance", "report", "showback", "ai-spend", "forecast", "notify", "evals")
 # The monthly close; the other steps run on demand and are never "due".
 MONTHLY_STEPS = ("rebuild", "report", "showback", "notify")
 ERROR_TEXT_LIMIT = 500

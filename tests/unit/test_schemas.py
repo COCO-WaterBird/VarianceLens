@@ -43,14 +43,16 @@ FINGERPRINTS = {
     "run": ("1.0", "2fd5f6b3c41cad6d8a49dd54b8b6ccd631861a2ab28f76bb796f95020216485f"),
     "showback": ("1.1", "7f74e62b710fe95ee1d266f91ffb353257175b3adf8d1d82f48f6f19ab41d524"),
     "ai_spend": ("1.0", "183d333a4dfaf58be1afcd4e9ce403b6058f87d1891856f4cfea9fd5dca10e7e"),
+    "forecast": ("1.0", "1c9eab6b08c7e26e1ab6e6bb57162f43f735d0777fda11ca2644cb02706986ab"),
     "rebuild_summary": ("1.0", "13d352ef97e067af3ffb9e7ade94cc62c7394fb44e7937c7db0b79e9c35758a3"),
     "evals_summary": ("1.0", "bed1096f94283800eab9410b28a20ed0c0464fb1e13a49855694d438d63c3065"),
     "llm_usage_record": ("1.0", "f1667add0062d56cb19d72ec656403e891599dca6b1eefa6478c568686bb3444"),
     # 1.1: optional channel attempts (REQ-016)
     "notify_summary": ("1.1", "a2e083d9141b1a46756872404b0fe8d718f11b4c1283fcce73f5ad59195fb93e"),
     "notification": ("1.0", "e99b0afbdefd32a0589d88a45f7496e548050270818774b990ff96ae5bdc7bdd"),
-    "step_record": ("1.0", "0c53bec42bb39064f07d32b0b0acc99bb07a5a4982b8c674e123f2e030eeb7f9"),
-    "workflow_status": ("1.0", "8df4eb89eb04aebfe42e4cbe3466b30ec32f3a7c0891ca5980b4a4c1aa3eb4d8"),
+    # 1.1: step "forecast" (REQ-017)
+    "step_record": ("1.1", "6538f47daf9ad15b5b589e84e40c0de31b1663d6ef419682733615de7a08c05e"),
+    "workflow_status": ("1.1", "a520d718d3ef4a1377daae6f40e9324b82f52e874c9fbaf05961de9b8dc608db"),
 }
 
 
@@ -98,6 +100,7 @@ def outputs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         usage_log = runs / "llm_usage.jsonl"
         docs["usage_lines"] = [json.loads(line) for line in usage_log.read_text(encoding="utf-8").splitlines()]
         cli("ai_spend", ["ai-spend", "--month", "2026-11", "--usage-log", str(usage_log)])
+        cli("forecast_complete", ["forecast", "--month", "2026-11"])  # the sample has no month in progress
         wh = DuckDBWarehouse(tmp / "local.duckdb")
         wh.execute(f"DELETE FROM {wh.table('mart_ai_spend')} WHERE billing_month = '2026-11'")  # test-only DML
         wh.close()
@@ -123,6 +126,7 @@ SCHEMA_OF = {
     "showback": "showback",
     "ai_spend": "ai_spend",
     "ai_spend_none": "ai_spend",
+    "forecast_complete": "forecast",
     "evals": "evals_summary",
     "notify_dry_run": "notify_summary",
     "status": "workflow_status",
@@ -182,7 +186,7 @@ def test_step_records_match_their_schema_ac_req_020_2(outputs: dict[str, Any]) -
     records = outputs["step_records"]
     assert [r["step"] for r in records] == [
         "rebuild", "variance", "variance", "variance", "variance", "report", "report", "notify",
-        "showback", "ai-spend", "ai-spend", "evals",
+        "showback", "ai-spend", "forecast", "ai-spend", "evals",
     ]  # fmt: skip
     for record in records:
         assert errors("step_record", record) == []
@@ -198,6 +202,7 @@ def test_variants_are_what_they_claim_ac_req_020_2(outputs: dict[str, Any]) -> N
     assert [f["kind"] for f in outputs["variance"]["findings"]] == ["unallocated", "over_budget", "daily_spike"]
     assert outputs["ai_spend"]["cloud_ai"]["available"] is True
     assert outputs["ai_spend_none"]["cloud_ai"]["available"] is False
+    assert outputs["forecast_complete"]["forecast"]["available"] is False
     assert outputs["ai_spend_none"]["own_llm_usage"]["available"] is False
     assert outputs["evals"]["passed"] == outputs["evals"]["cases"] == len(list(EVALS_DIR.glob("*.json")))
 
