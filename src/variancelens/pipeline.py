@@ -37,12 +37,14 @@ JSON (``mart_forecast``: run rate, shared pools, trailing mean, against the
 budget). A complete month or one without daily usage has no forecast, and the
 JSON says why.
 
-``python -m variancelens notify --month YYYY-MM [--force-send]`` (REQ-013)
+``python -m variancelens notify --month YYYY-MM [--force-send] [--prepared-at TS --max-age-hours H]`` (REQ-013)
 reads ``report_<month>.json`` and sends its notification (figures from the
 facts, an owner per finding) to Slack and email; with neither configured it
 writes ``outputs/variancelens/outbox_<month>.json`` instead. A report already
 delivered on a channel is not sent there again. ``report`` delivers its own
-alerts (blocked checks, errors, data-only fallback) to the alert webhook.
+alerts (blocked checks, errors, data-only fallback) to the alert webhook. With
+``--prepared-at`` and ``--max-age-hours`` (the approval window, G-19) a report
+prepared longer ago is not sent: exit 1 and an alert.
 
 ``python -m variancelens evals [--model]`` runs every case in ``evals/cases/``
 and prints the scores; exit 1 if any case fails.
@@ -76,7 +78,7 @@ from .ingest.llm_usage import load_llm_usage
 from .ingest.load import load_sample
 from .monitoring import ErrorCapture, append_step, step_record, workflow_status
 from .report.monthly import build_report
-from .report.notify import ReportFileError, notify, redact, send_alert
+from .report.notify import ApprovalExpired, ReportFileError, notify, redact, send_alert
 from .report.owners import OwnerError
 from .report.showback import write_showback
 from .schemas import stamp
@@ -140,6 +142,17 @@ def rebuild(wh: Warehouse, sample_dir: Path = SAMPLE_DIR) -> RebuildSummary:
     return RebuildSummary(type(wh).__name__, wh.dataset, tables, totals, checks)
 
 
+def _utc_timestamp(text: str) -> datetime:
+    """An ISO 8601 timestamp with a time zone (``Z`` accepted), as UTC; for argparse."""
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not an ISO 8601 timestamp: {text!r}") from None
+    if moment.tzinfo is None:
+        raise argparse.ArgumentTypeError(f"needs a time zone, e.g. 2026-12-03T15:20:00Z: {text!r}")
+    return moment.astimezone(UTC)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The command line; the workflow tests check every command a workflow runs against it."""
     parser = argparse.ArgumentParser(prog="python -m variancelens", description=__doc__.splitlines()[0])
@@ -177,6 +190,12 @@ def build_parser() -> argparse.ArgumentParser:
     notify_cmd.add_argument("--out-dir", type=Path, default=OUTPUTS_DIR, help="where report_<month>.json is")
     notify_cmd.add_argument("--runs-dir", type=Path, default=RUNS_DIR, help="log of delivered notifications")
     notify_cmd.add_argument("--force-send", action="store_true", help="send even if this report was already sent")
+    notify_cmd.add_argument(
+        "--prepared-at", type=_utc_timestamp, help="when the report was prepared, ISO 8601 with time zone (G-19)"
+    )
+    notify_cmd.add_argument(
+        "--max-age-hours", type=float, help="refuse to send a report prepared longer ago than this (approval window)"
+    )
     evals_cmd = sub.add_parser("evals", help="score the commentary model on every case in evals/cases/")
     evals_cmd.add_argument("--model", help="default: LLM_MODEL")
     status_cmd = sub.add_parser(
@@ -256,7 +275,9 @@ def _command(args: argparse.Namespace, settings: Settings) -> int:
     if args.command == "evals":
         return _evals(args.model or settings.llm_model, settings)
     if args.command == "notify":
-        return _notify(settings, args.month, args.out_dir, args.runs_dir, args.force_send)
+        return _notify(
+            settings, args.month, args.out_dir, args.runs_dir, args.force_send, args.prepared_at, args.max_age_hours
+        )
     try:
         wh = connect(settings)
     except Exception as exc:
@@ -416,10 +437,24 @@ def _forecast(wh: Warehouse, month: str, metric: str) -> int:
     return EXIT_OK
 
 
-def _notify(settings: Settings, month: str, out_dir: Path, runs_dir: Path, force: bool) -> int:
+def _notify(
+    settings: Settings,
+    month: str,
+    out_dir: Path,
+    runs_dir: Path,
+    force: bool,
+    prepared_at: datetime | None = None,
+    max_age_hours: float | None = None,
+) -> int:
     try:
-        summary = notify(settings, month, out_dir, runs_dir, force=force)
-    except (ReportFileError, OwnerError) as exc:
+        summary = notify(
+            settings, month, out_dir, runs_dir, force=force, prepared_at=prepared_at, max_age_hours=max_age_hours
+        )
+    except ApprovalExpired as exc:  # approved too late (G-19): an operator must know nothing went out
+        log.error("notification for %s not sent: %s", month, exc)
+        send_alert(settings, f"{month} report not sent: approval window passed", str(exc))
+        return EXIT_ERROR
+    except (ReportFileError, OwnerError, ValueError) as exc:
         log.error("notification for %s not sent: %s", month, exc)
         return EXIT_ERROR
     except Exception as exc:  # unexpected: never let a secret reach the log

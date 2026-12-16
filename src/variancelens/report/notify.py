@@ -16,6 +16,12 @@ them (no exception chaining that could carry a URL) and every text that is
 logged or written passes through ``redact`` (``variancelens.redaction``, NFR-002). Transient failures (timeouts,
 connection errors, HTTP 429/5xx, SMTP 4xx) are retried with the policy in
 ``config/delivery.yaml`` (REQ-016, ``retry.py``); permanent ones fail at once.
+
+Approval window (G-19): the scheduled workflow can hold delivery for a human
+approval (a GitHub environment with required reviewers). An approval can come
+days later, so ``--prepared-at`` and ``--max-age-hours`` refuse a report that
+waited too long: nothing is sent, not even a dry run, and an alert says so.
+Without the two options there is no window (local runs).
 """
 
 from __future__ import annotations
@@ -27,7 +33,7 @@ import os
 import smtplib
 import sys
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
@@ -72,6 +78,9 @@ class Message:
     text: str
 
 
+DELIVERABLE_STATUSES = ("verified", "fallback")
+
+
 def facts_sha256(facts: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(facts, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
@@ -85,6 +94,10 @@ def load_report(path: Path) -> dict[str, Any]:
         raise ReportFileError(
             f"{path.name} is schema {report.get('schema')!r} version {version!r}; this version reads 'report' 1.x"
         )
+    # Only a verified or a data-only report may reach a channel (G-19): anything else was edited by hand.
+    if report.get("status") not in DELIVERABLE_STATUSES:
+        allowed = " or ".join(DELIVERABLE_STATUSES)
+        raise ReportFileError(f"{path.name} has status {report.get('status')!r}; only {allowed} reports are sent")
     return report
 
 
@@ -218,6 +231,40 @@ def _record(message: Message, channel: str, key: str) -> dict[str, Any]:
     )
 
 
+class ApprovalExpired(ValueError):
+    """The report waited longer than the approval window allows (G-19): it is not sent."""
+
+
+# A runner's clock may run a little ahead of the one that stamped the report.
+CLOCK_SKEW = timedelta(minutes=5)
+
+
+def check_approval_window(
+    month: str, prepared_at: datetime | None, max_age_hours: float | None, now: datetime | None = None
+) -> None:
+    """Raise ``ApprovalExpired`` when the report is older than ``max_age_hours``; no window without it."""
+    if max_age_hours is None:
+        if prepared_at is not None:
+            raise ValueError("--prepared-at needs --max-age-hours")
+        return
+    if prepared_at is None:
+        raise ValueError("--max-age-hours needs --prepared-at (when the report was prepared, UTC)")
+    if prepared_at.tzinfo is None:
+        raise ValueError(f"prepared-at {prepared_at.isoformat()} has no time zone")
+    if max_age_hours <= 0:
+        raise ValueError(f"max-age-hours must be positive, not {max_age_hours}")
+    age = (now or datetime.now(UTC)) - prepared_at
+    if age < -CLOCK_SKEW:
+        raise ValueError(f"prepared-at {prepared_at.isoformat()} is in the future")
+    if age > timedelta(hours=max_age_hours):
+        stamp_text = prepared_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        raise ApprovalExpired(
+            f"the {month} report prepared at {stamp_text} is {age.total_seconds() / 3600:.1f} h old, more than the "
+            f"{max_age_hours:g} h allowed before delivery; nothing was sent. Run the workflow again to prepare a "
+            "fresh report and approve it in time (docs/runbook.md section 13)"
+        )
+
+
 def notify(
     settings: Settings,
     month: str,
@@ -226,8 +273,15 @@ def notify(
     force: bool = False,
     owners: Owners | None = None,
     policy: RetryPolicy | None = None,
+    prepared_at: datetime | None = None,
+    max_age_hours: float | None = None,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Send (or, with no channel configured, write) the month's report notification; returns the summary."""
+    """Send (or, with no channel configured, write) the month's report notification; returns the summary.
+
+    Raises ``ApprovalExpired`` before anything is read or sent when the report is outside its approval window.
+    """
+    check_approval_window(month, prepared_at, max_age_hours, now)
     report_path = out_dir / f"report_{month}.json"
     report = load_report(report_path)
     message = build_message(report, owners or load_owners(), report_path.with_suffix(".md").name)

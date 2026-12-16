@@ -474,7 +474,7 @@ recommendation below; only designs and specification rules are used.
 |---|---|
 | Requirement | REQ-013 |
 | Dimension | human approval |
-| Current | none |
+| Current | built 2026-12-15 (reviewers not configured on the repository yet) |
 | Reference | OpenOps |
 | Source URL / lines | OO/packages/blocks/approval/src/lib/actions/wait-for-approval.ts#L4-L35 (no timeout); OO/packages/blocks/slack/src/lib/common/wait-for-interaction.ts#L40-L160 (expiry) |
 | Version | main `7e74a9a` |
@@ -485,8 +485,8 @@ recommendation below; only designs and specification rules are used.
 | Complexity | M |
 | Dependencies | G-14, G-16 |
 | Priority | P2 |
-| Acceptance criteria | TODO |
-| Required tests | delivery job refuses a report not marked verified or data-only |
+| Acceptance criteria | AC-REQ-013-6..7 (built 2026-12-15: `deliver` job in the environment `variancelens-delivery`, `notify --prepared-at --max-age-hours`) |
+| Required tests | delivery job refuses a report not marked verified or data-only; a late approval sends nothing |
 | Licence | design only |
 | BigQuery sandbox | not involved |
 | Class | **Adapt** |

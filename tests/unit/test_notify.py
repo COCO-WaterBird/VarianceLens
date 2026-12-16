@@ -12,6 +12,7 @@ import json
 import logging
 import shutil
 import smtplib
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -25,8 +26,10 @@ from variancelens.ingest.load import load_sample
 from variancelens.report import notify as notify_module
 from variancelens.report.monthly import build_report
 from variancelens.report.notify import (
+    ApprovalExpired,
     ReportFileError,
     build_message,
+    check_approval_window,
     load_report,
     notify,
     redact,
@@ -230,6 +233,19 @@ def test_unreadable_report_files_are_refused_ac_req_013_2(out_dir: Path) -> None
         path.write_text(json.dumps({**report, "schema": schema, "schema_version": version}), encoding="utf-8")
         with pytest.raises(ReportFileError, match="this version reads 'report' 1.x"):
             load_report(path)
+
+
+@pytest.mark.parametrize("status", ["draft", "blocked", None])
+def test_only_verified_or_data_only_reports_are_sent_ac_req_013_6(
+    out_dir: Path, tmp_path: Path, post: FakePost, status: str | None
+) -> None:
+    """AC-REQ-013-6 (G-19): a report file whose status is neither verified nor fallback never reaches a channel."""
+    path = out_dir / "report_2026-11.json"
+    report = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**report, "status": status}), encoding="utf-8")
+    with pytest.raises(ReportFileError, match=f"has status {status!r}; only verified or fallback reports are sent"):
+        notify(SLACK, "2026-11", out_dir, tmp_path / "runs")
+    assert post.calls == []
 
 
 # --------------------------------------------------------------------------- AC-REQ-013-3
@@ -467,3 +483,78 @@ def test_failed_alert_delivery_keeps_the_exit_code_ac_req_013_5(
     assert pipeline.main(["report", *rebuilt, "--model", "offline-faulty"]) == pipeline.EXIT_OK
     assert "alert delivery to Slack failed: Slack webhook returned HTTP 500" in caplog.text
     assert HOOK not in caplog.text
+
+
+# --------------------------------------------------------------------------- AC-REQ-013-6 (G-19)
+PREPARED = datetime(2026, 12, 3, 15, 20, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("hours_later", "sent"),
+    [(0, True), (71.9, True), (72.1, False), (24 * 30, False)],
+)
+def test_approval_window_ac_req_013_6(
+    out_dir: Path, tmp_path: Path, post: FakePost, hours_later: float, sent: bool
+) -> None:
+    """AC-REQ-013-6: approved within 72 h it is sent; later, nothing goes out and nothing is recorded."""
+    now = PREPARED + timedelta(hours=hours_later)
+    runs = tmp_path / "runs"
+    kwargs = {"prepared_at": PREPARED, "max_age_hours": 72, "now": now}
+    if sent:
+        summary = notify(SLACK, "2026-11", out_dir, runs, **kwargs)
+        assert [c["result"] for c in summary["channels"]] == ["sent"]
+        assert len(post.calls) == 1
+        return
+    with pytest.raises(ApprovalExpired, match=r"prepared at 2026-12-03T15:20:00Z is 72\.1 h old|720\.0 h old"):
+        notify(SLACK, "2026-11", out_dir, runs, **kwargs)
+    assert post.calls == []
+    assert not (runs / "notifications.jsonl").exists()
+    with pytest.raises(ApprovalExpired):  # a dry run is refused too: no outbox
+        notify(Settings(), "2026-11", out_dir, runs, **kwargs)
+    assert not (out_dir / "outbox_2026-11.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("prepared_at", "max_age_hours", "error"),
+    [
+        (None, 72, "--max-age-hours needs --prepared-at"),
+        (PREPARED, None, "--prepared-at needs --max-age-hours"),
+        (PREPARED, 0, "max-age-hours must be positive"),
+        (PREPARED + timedelta(hours=1), 72, "is in the future"),
+        (PREPARED.replace(tzinfo=None), 72, "has no time zone"),
+    ],
+)
+def test_approval_window_needs_both_values_ac_req_013_6(
+    prepared_at: datetime | None, max_age_hours: float | None, error: str
+) -> None:
+    with pytest.raises(ValueError, match=error):
+        check_approval_window("2026-11", prepared_at, max_age_hours, now=PREPARED)
+    check_approval_window("2026-11", None, None)  # no window: local runs are unchanged
+    check_approval_window("2026-11", PREPARED, 72, now=PREPARED + timedelta(minutes=3))  # small clock skew
+
+
+def test_expired_approval_from_the_command_alerts_ac_req_013_6(
+    out_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """AC-REQ-013-6: exit 1, the alert says the window passed, and nothing reaches the report channel."""
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", HOOK)
+    monkeypatch.setenv("ALERT_SLACK_WEBHOOK_URL", ALERT_HOOK)
+    fake = FakePost()
+    monkeypatch.setattr(notify_module.requests, "post", fake)
+    caplog.set_level(logging.INFO)
+    args = ["notify", "--month", "2026-11", "--out-dir", str(out_dir), "--runs-dir", str(tmp_path / "runs")]
+    assert pipeline.main([*args, "--prepared-at", "2020-01-01T00:00:00Z", "--max-age-hours", "72"]) == 1
+    assert capsys.readouterr().out == ""
+    assert [c["url"] for c in fake.calls] == [ALERT_HOOK]
+    assert "2026-11 report not sent: approval window passed" in fake.calls[0]["json"]["text"]
+    assert "nothing was sent" in caplog.text
+    fresh = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert pipeline.main([*args, "--prepared-at", fresh, "--max-age-hours", "72"]) == pipeline.EXIT_OK
+    assert [c["url"] for c in fake.calls] == [ALERT_HOOK, HOOK]
+    assert pipeline.main([*args, "--max-age-hours", "72"]) == pipeline.EXIT_ERROR  # window without a time
+    with pytest.raises(SystemExit):  # argparse refuses a timestamp without a time zone
+        pipeline.main([*args, "--prepared-at", "2026-12-03T15:20:00", "--max-age-hours", "72"])
