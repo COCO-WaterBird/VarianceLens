@@ -60,7 +60,7 @@ def clean(tmp_path_factory: pytest.TempPathFactory) -> pipeline.RebuildSummary:
 def test_every_check_returns_one_row_with_the_contract_columns_ac_req_005_1(clean: pipeline.RebuildSummary) -> None:
     """AC-REQ-005-1: one row per check file, with name, severity, passed, observed, expected, detail."""
     files = check_files()
-    assert len(files) == 14
+    assert len(files) == 15
     assert len(clean.checks) == len(files)
     assert len({c.check_name for c in clean.checks}) == len(files)
     for check in clean.checks:

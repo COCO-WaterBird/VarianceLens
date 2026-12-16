@@ -26,6 +26,8 @@ data/warehouse.duckdb
 data/warehouse.duckdb.wal
 data/*.duckdb
 data/*.duckdb.wal
+# working copy of data/sample/ plus the mocked Cloudability export (data/examples/cloudability/README.md)
+data/with_cloudability/
 
 # Run outputs (uploaded as GitHub Actions artifacts instead)
 outputs/

@@ -1,4 +1,5 @@
--- Staging: FOCUS cost-and-usage lines and the Google Cloud native export as one
+-- Staging: FOCUS cost-and-usage lines, the Google Cloud native export and the
+-- optional Cloudability-format export (REQ-019, mocked format) as one
 -- FOCUS 1.2-shaped table (REQ-002). Column meanings follow FOCUS 1.2; names are
 -- snake_case; money is exact decimal. Columns: docs/data_dictionary.md.
 --
@@ -142,8 +143,67 @@ gcp AS (
     {{ gcp_col('usage_unit', STRING) }} AS consumed_unit,
     {{ gcp_col('labels', STRING) }} AS tags
   FROM gcp_base
+),
+
+-- Cloudability-format export (REQ-019), MOCKED FORMAT: an assumed cost report
+-- shape, not verified against a real export (config/cloudability_import.yaml).
+-- One row is one day of a vendor, account, service and region. Assumptions:
+-- unblended cost is BilledCost and amortized cost is EffectiveCost; every row
+-- is usage-based usage covering its day; the billing month is the usage
+-- month. Empty unless data/<dir>/cloudability_costs.csv was loaded.
+cloudability_base AS (
+  SELECT
+    *,
+    CAST(CONCAT({{ month_str('CAST(usage_date AS ' ~ TIMESTAMP ~ ')') }}, '-01') AS DATE) AS usage_month_start
+  FROM {{ ds }}.raw_cloudability_costs
+),
+
+cloudability AS (
+  SELECT
+    'CLOUDABILITY' AS source_system,
+    CAST(NULL AS {{ STRING }}) AS line_id,
+    CAST(NULL AS {{ STRING }}) AS billing_account_id,
+    CAST(NULL AS {{ STRING }}) AS billing_account_name,
+    account_id AS sub_account_id,
+    account_name AS sub_account_name,
+    {{ cloudability_provider }} AS provider_name,
+    {{ cloudability_provider }} AS publisher_name,
+    {{ cloudability_provider }} AS invoice_issuer_name,
+    service_name,
+    {{ cloudability_category }} AS service_category,
+    CAST(NULL AS {{ STRING }}) AS service_subcategory,
+    CAST(NULL AS {{ STRING }}) AS sku_id,
+    CAST(NULL AS {{ STRING }}) AS resource_id,
+    CAST(NULL AS {{ STRING }}) AS resource_name,
+    region AS region_id,
+    'Usage' AS charge_category,
+    CAST(NULL AS {{ STRING }}) AS charge_class,
+    'Usage-Based' AS charge_frequency,
+    CAST(NULL AS {{ STRING }}) AS charge_description,
+    CAST(NULL AS {{ STRING }}) AS commitment_discount_id,
+    CAST(NULL AS {{ STRING }}) AS commitment_discount_status,
+    CAST(usage_date AS {{ TIMESTAMP }}) AS charge_period_start,
+    CAST(DATE_ADD(usage_date, INTERVAL 1 DAY) AS {{ TIMESTAMP }}) AS charge_period_end,
+    CAST(usage_month_start AS {{ TIMESTAMP }}) AS billing_period_start,
+    CAST(DATE_ADD(usage_month_start, INTERVAL 1 MONTH) AS {{ TIMESTAMP }}) AS billing_period_end,
+    {{ month_str('CAST(usage_date AS ' ~ TIMESTAMP ~ ')') }} AS billing_month,
+    currency AS billing_currency,
+    CAST(unblended_cost AS {{ MONEY }}) AS billed_cost,
+    CAST(amortized_cost AS {{ MONEY }}) AS effective_cost,
+    CAST(NULL AS {{ MONEY }}) AS list_cost,
+    CAST(NULL AS {{ MONEY }}) AS contracted_cost,
+    CAST(NULL AS {{ MONEY }}) AS list_unit_price,
+    CAST(NULL AS {{ MONEY }}) AS contracted_unit_price,
+    CAST(NULL AS {{ MONEY }}) AS pricing_quantity,
+    CAST(NULL AS {{ STRING }}) AS pricing_unit,
+    CAST(NULL AS {{ MONEY }}) AS consumed_quantity,
+    CAST(NULL AS {{ STRING }}) AS consumed_unit,
+    CAST(NULL AS {{ STRING }}) AS tags
+  FROM cloudability_base
 )
 
 SELECT * FROM focus
 UNION ALL
 SELECT * FROM gcp
+UNION ALL
+SELECT * FROM cloudability

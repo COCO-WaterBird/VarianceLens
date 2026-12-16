@@ -4,6 +4,12 @@ One line per change or fix. Newest first.
 
 ## 2026-12-15
 
+- REQ-019: Cloudability-format CSV import (**mocked format**, no live API).
+  - An optional `cloudability_costs.csv` next to the other input files is loaded into the new `raw_cloudability_costs`. The column names in `config/cloudability_import.yaml` (version 1) are an assumed export shape, never checked against a real Cloudability export; a real export is mapped by editing them.
+  - Lines are staged as `source_system = 'CLOUDABILITY'`, then reconciled, allocated and analysed like the other sources. The labelled assumptions: unblended = BilledCost, amortized = EffectiveCost, one row = one day of usage, billing month = usage month. Tags are not imported.
+  - New error check `cloudability_overlap` blocks a provider and month present in the export and in another source, so a bill is never counted twice. `raw_row_counts` accepts the optional table when it is empty and unrecorded.
+  - Without the file nothing changes: the table is empty and every sample figure is the same. A mocked example is in `data/examples/cloudability/`.
+  - Acceptance criteria AC-REQ-019-1..4 written [REQ-019].
 - REQ-017: month-end cost forecast, a baseline computed in SQL (no model, no LLM).
   - New mart `mart_forecast` per department, month and metric. Forecast = cost to date + daily usage over the last 7 days, per day, x days left in the billing period + each spread pool's projection, split by its allocation weights. Also gives the budget variance and the mean of up to 3 previous months.
   - Only months whose charges do not yet cover the billing period get a forecast. Fees, purchases, credits and corrections are never extrapolated.

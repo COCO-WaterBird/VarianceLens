@@ -22,7 +22,13 @@ from ..warehouse import Warehouse
 from .allocate import allocation_context
 from .staging import staging_context
 
-RAW_TABLES = ("raw_focus_billing", "raw_gcp_billing_export", "raw_budget", "raw_load_manifest")
+RAW_TABLES = (
+    "raw_focus_billing",
+    "raw_gcp_billing_export",
+    "raw_cloudability_costs",
+    "raw_budget",
+    "raw_load_manifest",
+)
 
 
 def _no_context(wh: Warehouse) -> dict[str, Any]:
@@ -41,7 +47,7 @@ MODELS: tuple[Model, ...] = (
     Model(
         "stg_billing",
         "variancelens/staging/stg_billing.sql",
-        ("raw_focus_billing", "raw_gcp_billing_export"),
+        ("raw_focus_billing", "raw_gcp_billing_export", "raw_cloudability_costs"),
         staging_context,
     ),
     Model("mart_cost_monthly", "variancelens/marts/mart_cost_monthly.sql", ("stg_billing",)),
@@ -97,6 +103,7 @@ MODELS: tuple[Model, ...] = (
         (
             "raw_focus_billing",
             "raw_gcp_billing_export",
+            "raw_cloudability_costs",
             "stg_billing",
             "mart_cost_monthly",
             "mart_cost_allocated",

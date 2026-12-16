@@ -700,9 +700,54 @@ A month-end forecast of a month still in progress, computed in SQL
   * The step is recorded as `forecast` (`step_record` and `workflow_status`
     1.1).
 
-### Stubs
+### REQ-019 Cloudability-format Data Import
 
-* **AC-REQ-019** Cloudability-format CSV import: TODO.
+A Cloudability cost report exported as CSV becomes an optional third billing
+source. **Mocked format:** the column names are an assumed export shape, not
+checked against a real Cloudability export. There is no live API. Tests:
+`tests/unit/test_cloudability.py`; example
+`data/examples/cloudability/cloudability_costs.csv` (12 synthetic rows,
+1..3 November 2026).
+
+* **AC-REQ-019-1** Read through a configurable mapping, checked first.
+  * `config/cloudability_import.yaml` maps the export's headers onto fixed
+    fields. Required: date, vendor, service, unblended and amortized cost.
+    Optional: account id and name, region, currency (`default_currency` when
+    absent).
+  * The example gives 12 rows, Cost (Unblended) $735.00 and Cost (Amortized)
+    $705.00. Its unmapped `Usage Family` column is listed in the log and not
+    loaded. A leading byte-order mark is ignored.
+  * A bad date, a non-number, an empty required value or a short row names its
+    line and column, and no table is written.
+  * A missing required column names the mapping file and says the format is
+    mocked. A header-only file is refused.
+  * A broken mapping (no version, a required field without a header, an
+    unknown field, a bad default currency) names the key.
+* **AC-REQ-019-2** Staged, allocated and reconciled like the other sources.
+  * Lines are staged as `source_system = 'CLOUDABILITY'`. Vendors are mapped to
+    provider names (`Amazon` to `Amazon Web Services`) and services to FOCUS
+    categories (else `Other`).
+  * Each row is one day of usage in its calendar month: unblended cost is
+    BilledCost, amortized cost is EffectiveCost (labelled assumptions).
+  * By the committed rules the example allocates Engineering $390.00 billed
+    ($360.00 effective), Data $240.00, SRE $75.00 and the shared pool $30.00.
+  * The raw layer of `mart_reconciliation` has the export's totals (12 lines,
+    $735.00 / $705.00). Every blocking check passes. The Azure OpenAI lines
+    appear in the AI spend analysis.
+* **AC-REQ-019-3** No double counting, and nothing changes without a file.
+  * Error check `cloudability_overlap` fails when a provider and billing month
+    is in the export and in another source. The example plus one Google row
+    for November fails with "first: 2026-11 Google Cloud".
+  * Without `cloudability_costs.csv`, `raw_cloudability_costs` is empty with
+    the same columns, the manifest has no row for it, and every check's
+    result is unchanged. So is every sample figure: the existing tests pass
+    unchanged.
+* **AC-REQ-019-4** End to end, labelled as mocked.
+  * `rebuild --sample-dir` on a directory with the example exits 0 and loads
+    12 rows. `variance` exits 0. `status` lists the source and warns that it
+    covers 1 to 3 November only.
+  * The mapping file, the example's README and the module say the format is
+    mocked.
 
 ---
 

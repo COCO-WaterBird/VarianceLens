@@ -91,6 +91,7 @@ def test_loads_use_parquet_load_jobs_with_write_truncate_ac_req_003_2(fake: Fake
         "sample-project.vl_test.raw_focus_billing",
         "sample-project.vl_test.raw_gcp_billing_export",
         "sample-project.vl_test.raw_budget",
+        "sample-project.vl_test.raw_cloudability_costs",  # empty without the optional export (REQ-019)
         "sample-project.vl_test.raw_load_manifest",
     ]
     for _, job_config, _ in fake.loads:
@@ -113,7 +114,7 @@ def test_reload_is_truncate_again_ac_req_003_2(fake: FakeClient, bq: BigQueryWar
     """AC-REQ-003-2: a second load replaces again (there is no append path)."""
     load_sample(bq)
     load_sample(bq)
-    assert len(fake.loads) == 8
+    assert len(fake.loads) == 10
     assert {job_config.write_disposition for _, job_config, _ in fake.loads} == {"WRITE_TRUNCATE"}
 
 
@@ -247,6 +248,7 @@ def test_rebuild_twice_gives_identical_tables_and_totals(
         "mart_department_monthly": 48,
         "mart_reconciliation": 104,
         "raw_budget": 20,
+        "raw_cloudability_costs": 0,
         "raw_focus_billing": 646,
         "raw_gcp_billing_export": 17,
         "raw_load_manifest": 3,

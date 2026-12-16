@@ -49,6 +49,23 @@ WITH layer_totals AS (
 
   UNION ALL
 
+  -- Cloudability-format export (REQ-019, mocked format): the usage month, as staged
+  SELECT
+    'raw' AS layer,
+    1 AS layer_rank,
+    'CLOUDABILITY' AS source_system,
+    {{ month_str('CAST(usage_date AS ' ~ TIMESTAMP ~ ')') }} AS billing_month,
+    currency AS billing_currency,
+    COUNT(*) AS line_count,
+    CAST(SUM(unblended_cost) AS {{ MONEY }}) AS billed_cost,
+    CAST(SUM(amortized_cost) AS {{ MONEY }}) AS effective_cost
+  FROM {{ ds }}.raw_cloudability_costs
+  GROUP BY
+    {{ month_str('CAST(usage_date AS ' ~ TIMESTAMP ~ ')') }},
+    currency
+
+  UNION ALL
+
   SELECT
     'staged' AS layer,
     2 AS layer_rank,

@@ -13,6 +13,7 @@ import sqlglot
 from sqlglot import exp
 
 from variancelens.config import SAMPLE_DIR, SQL_DIR
+from variancelens.ingest import cloudability
 from variancelens.transform.allocate import load_rules, template_vars
 from variancelens.transform.models import MODELS
 from variancelens.transform.quality import check_files
@@ -39,6 +40,7 @@ def render_bigquery(template: str, focus_columns: list[str]) -> str:
         month="2026-11",  # analysis/llm_usage_monthly.sql
         spike_condition=spike_condition(load_thresholds()),  # reporting/rpt_daily_cost.sql
         **forecast_context(None),  # marts/mart_forecast.sql (reads only the thresholds file)
+        **cloudability.staging_context(cloudability.load_config(), dialect.literal),  # staging/stg_billing.sql
     )
 
 

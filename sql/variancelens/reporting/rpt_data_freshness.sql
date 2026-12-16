@@ -8,6 +8,7 @@ WITH billing AS (
   SELECT
     CASE source_system
       WHEN 'FOCUS' THEN 'raw_focus_billing'
+      WHEN 'CLOUDABILITY' THEN 'raw_cloudability_costs'
       ELSE 'raw_gcp_billing_export'
     END AS table_name,
     MIN(billing_month) AS first_billing_month,

@@ -216,7 +216,7 @@ acceptance criteria are written then (stubs in ACCEPTANCE_CRITERIA.md).
 | # | Item | Notes | Complexity |
 |---|---|---|---|
 | 1 | REQ-017 Cost Forecasting | month-end forecast in SQL (run rate and trailing mean); no ML. As built (2026-12-15): `mart_forecast` (department x month x metric, rows of `mart_budget_variance`): cost to date + trailing-7-day daily-usage run rate x days left, each spread pool's projection split by its allocation weights, trailing 3-month mean; only months whose charges do not yet cover the billing period. `forecast --month` command and schema `forecast` 1.0; over-budget flag with the `budget_variance.over_budget` thresholds; settings in `config/variance_thresholds.yaml` `forecast` (version 3). Report, prompt, dashboard view and scheduled workflow not changed (later step) | M |
-| 2 | REQ-019 Cloudability-format CSV import | CSV file only, mocked shape, labelled as such; no live API | M |
+| 2 | REQ-019 Cloudability-format CSV import | CSV file only, mocked shape, labelled as such; no live API. As built (2026-12-15): optional `cloudability_costs.csv` in the data directory, column mapping and provider / category maps in `config/cloudability_import.yaml` (version 1, MOCKED FORMAT), loaded into `raw_cloudability_costs` (empty without a file), staged as `source_system = 'CLOUDABILITY'`, reconciled and allocated like the other sources; error check `cloudability_overlap` against double counting; mocked example in `data/examples/cloudability/` | M |
 | 3 | optional approval gate | GitHub environment reviewers before delivery (G-19) | M |
 | 4 | Dockerfile | built only in CI; no credentials in the image | S |
 

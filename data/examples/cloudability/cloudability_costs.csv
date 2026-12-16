@@ -1,0 +1,13 @@
+Date,Vendor,Account Identifier,Account Name,Service Name,Region,Usage Family,Cost (Unblended),Cost (Amortized)
+2026-11-01,Amazon,100000000001,Atlas Orion,Amazon Elastic Compute Cloud,us-east-1,Compute Instance,120.00,110.00
+2026-11-01,Amazon,100000000002,Horizon Eclipse,Amazon Redshift,us-east-1,Data Warehouse,80.00,80.00
+2026-11-01,Amazon,100000000001,Atlas Orion,Amazon Virtual Private Cloud,us-east-1,Network,10.00,10.00
+2026-11-01,Azure,sub-example-0003,Orion Zenith,Azure OpenAI Service,eastus,AI Model,25.00,25.00
+2026-11-02,Amazon,100000000001,Atlas Orion,Amazon Elastic Compute Cloud,us-east-1,Compute Instance,120.00,110.00
+2026-11-02,Amazon,100000000002,Horizon Eclipse,Amazon Redshift,us-east-1,Data Warehouse,80.00,80.00
+2026-11-02,Amazon,100000000001,Atlas Orion,Amazon Virtual Private Cloud,us-east-1,Network,10.00,10.00
+2026-11-02,Azure,sub-example-0003,Orion Zenith,Azure OpenAI Service,eastus,AI Model,25.00,25.00
+2026-11-03,Amazon,100000000001,Atlas Orion,Amazon Elastic Compute Cloud,us-east-1,Compute Instance,150.00,140.00
+2026-11-03,Amazon,100000000002,Horizon Eclipse,Amazon Redshift,us-east-1,Data Warehouse,80.00,80.00
+2026-11-03,Amazon,100000000001,Atlas Orion,Amazon Virtual Private Cloud,us-east-1,Network,10.00,10.00
+2026-11-03,Azure,sub-example-0003,Orion Zenith,Azure OpenAI Service,eastus,AI Model,25.00,25.00

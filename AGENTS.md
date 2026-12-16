@@ -135,6 +135,7 @@ python scripts/download_sample.py --dataset sample-10000   # demo templates
 python scripts/synthesize_history.py                       # demo data (deterministic, fixed seed)
 uv run python scripts/make_sample.py                       # variancelens: rewrite the committed data/sample/ (synthetic, byte-identical)
 make rebuild                                               # variancelens: rebuild every table from data/sample/ (VARIANCELENS_BACKEND=duckdb|bigquery)
+uv run python -m variancelens rebuild --sample-dir DIR     # variancelens: rebuild from another directory; an optional cloudability_costs.csv there is imported (mocked format, data/examples/cloudability/)
 uv run python -m variancelens variance --month 2026-11     # variancelens: variance facts JSON (--metric BilledCost|EffectiveCost, --period-months N); exit 2 if a check or the report total fails
 uv run python -m variancelens report --month 2026-11 --model offline-faulty   # variancelens: report with verified AI commentary, or data only + alert (offline | offline-flaky | offline-faulty | LiteLLM name)
 uv run python -m variancelens showback --month 2026-11     # variancelens: department showback (direct / shared / total per metric, shared breakdown); exit 2 if a check or a total fails
@@ -220,8 +221,8 @@ BigQuery SQL with sqlglot.
 
 ### Repository layout
 
-* `config/` - `allocation_rules.yaml`, `thresholds.yaml`, `focus_validator_overrides.yaml`; `variance_thresholds.yaml`, `owners.yaml` (budget owner per department, synthetic) and `delivery.yaml` (retry policy for notifications and alerts) for `variancelens`
-* `data/` - `budget.csv` (synthetic demo, committed); `raw/` (downloads, `focus_gcp/` extract) and `synthetic/*.parquet` (generated, ignored); `synthetic/known_anomalies.json`
+* `config/` - `allocation_rules.yaml`, `thresholds.yaml`, `focus_validator_overrides.yaml`; `variance_thresholds.yaml`, `owners.yaml` (budget owner per department, synthetic), `delivery.yaml` (retry policy for notifications and alerts) and `cloudability_import.yaml` (column mapping of the mocked Cloudability export, REQ-019) for `variancelens`
+* `data/` - `examples/cloudability/` (mocked Cloudability-format export, REQ-019); `budget.csv` (synthetic demo, committed); `raw/` (downloads, `focus_gcp/` extract) and `synthetic/*.parquet` (generated, ignored); `synthetic/known_anomalies.json`
 * `sql/raw/`, `sql/staging/`, `sql/marts/`, `sql/checks/` - all SQL, shared by both backends
 * `sql/variancelens/` - SQL of the `variancelens` package (templates use `{{ ds }}`, `{{ MONEY }}`, `{{ TIMESTAMP }}`, `col()`, `month_str()`, `money_str()`, `month_spine()` (one row per month, so a missing month is 0, not skipped), `{{ TOLERANCE }}` = `config.RECONCILIATION_TOLERANCE`; `reporting/` holds the Looker Studio views `rpt_*` (REQ-018); `analysis/` holds parameterised queries run by `variancelens.variance`, thresholds in `config/variance_thresholds.yaml`, cost metric from `VARIANCELENS_COST_METRIC`); every file must render and parse as BigQuery (`tests/unit/test_sql_bigquery.py`)
 * `src/finops_reporter/` - pipeline modules
@@ -566,6 +567,7 @@ by hand. Mirror the CI steps locally when validating a change end to end.
 
 * BigQuery sandbox tables expire after 60 days. Runs with `--skip-load` then fail with a missing-table error; rerun without it (runbook section 1).
 * DuckDB rejects `DATE_ADD(x, INTERVAL -1 DAY)`; use the `add_days` helper.
+* `CONCAT` with a NULL argument returns NULL in BigQuery but skips the NULL in DuckDB, so a DuckDB test cannot catch the difference. Guard optional parts with `CASE` (as in `checks/15_cloudability_overlap.sql`).
 * `focus-validator` 1.0.0 needs `multimethod==1.10` and `sqlalchemy<2`, must run from its package directory, and uses pre-GA column names (5 rules overridden). Keep it out of the main virtualenv.
 * `synthetic_wh` and `known_anomalies` tests are skipped, not failed, when data has not been generated. A green run without data is not a full run.
 * The pipeline silences `LiteLLM`, `httpx` and `urllib3` logs below WARNING; use `-v` for debug logs from this package.
