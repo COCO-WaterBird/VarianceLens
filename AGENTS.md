@@ -477,6 +477,7 @@ These hold for every change. A change that breaks one MUST NOT be merged.
 
 * Never commit `.env`, key files or real webhook URLs. New settings go into `.env.example` (name only, empty value for secrets) and `config.py`.
 * GCP access uses Workload Identity Federation and `gcloud auth application-default login`; no service-account key files.
+* In `variancelens`, text that is logged, alerted or written passes through `variancelens.redaction.redact` (NFR-002). Log records are redacted by the CLI's log-record factory, so do not log a secret on purpose and do not bypass logging with `print` for errors. Name a new secret setting with a suffix the redaction knows (`_KEY`, `_TOKEN`, `_SECRET`, `PASSWORD`, `_WEBHOOK_URL`) and add a case to `tests/unit/test_redaction.py`.
 
 ## Key Conventions
 

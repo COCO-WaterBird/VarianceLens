@@ -202,6 +202,31 @@ not change.
 * **AC-NFR-002-3** Secrets reach CI only through GitHub Secrets; `.env.example`
   holds names with empty secret values.
 
+Redaction of secrets from logs and alerts (G-18, written 2026-12-15):
+
+* **AC-NFR-002-4** `redact` replaces each of the following with `[redacted]`:
+  * Slack webhook URLs;
+  * the values of the secret settings (webhook URLs, SMTP password);
+  * the value, 8 characters or more, of every variable in the environment
+    or `.env` whose name ends in `_KEY`, `_TOKEN`, `_SECRET`, `PASSWORD` or
+    `_WEBHOOK_URL`;
+  * credentials in a URL (`user:password@`);
+  * `Bearer` tokens;
+  * the value in `api_key=`, `token:`, `password=` or `secret=`;
+  * key formats `sk-…`, `AIza…`, `xox?-…` and `gh?_…`.
+
+  Ordinary lines are unchanged: amounts, "1914+820 tokens", model names,
+  months and check results.
+* **AC-NFR-002-5** Every log record a `variancelens` command emits is
+  redacted before any handler sees it: the console, the step record and a
+  test capture. This covers records from other libraries (LiteLLM, httpx)
+  and exception tracebacks. An uncaught exception's traceback is printed
+  redacted.
+* **AC-NFR-002-6** Alerts contain no environment secret. Given
+  `GEMINI_API_KEY` in the environment and an error that quotes it, these
+  hold none of it: the alert log line, the Slack alert text, the GitHub
+  Actions annotation and the step record.
+
 ### NFR-003 Responsible AI
 
 * **AC-NFR-003-1** No report figure is produced by the LLM: every number in

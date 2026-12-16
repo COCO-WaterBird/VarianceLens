@@ -206,7 +206,7 @@ report end to end on the sandbox.
 | 8 | REQ-014 Workflow Automation | weekly cron plus monthly close, manual dispatch, WIF | G-17 | S |
 | 9 | REQ-018 Looker Studio Integration | marts and build sheet on the sandbox. As built (2026-12-14): six read-only `rpt_*` views in `sql/variancelens/reporting/` (long format, one row per cost metric, `month_start` DATE, no ids), registered last in `MODELS`; the daily-spike rule shared with the report through `spike_condition`; `docs/looker_studio.md` rewritten as the build sheet for these views; dashboard itself not built (manual, after the sandbox run) | none | S |
 | also | REQ-007 / REQ-002 extensions | sharing modes and pools; focus-validator 2.3.0. As built (2026-12-15, G-09): `shared_costs.pools` with `proportional_to_direct` or `even` per pool (the `pool` / `method` shorthand kept, committed file unchanged), receivers with positive direct cost only, `mart_shared_pools`, pool and method in `mart_shared_breakdown` and the showback (schema 1.1), check `shared_pools_distributed`. G-08 waits for G-01 and G-03 | G-09, G-08 | M |
-| also | NFR-002 | log redaction | G-18 | S |
+| also | NFR-002 | log redaction. As built (2026-12-15): `variancelens.redaction` (secret settings, secret-named environment and `.env` variables, credential patterns), applied to every log record and uncaught traceback by a log-record factory the CLI installs, and to alerts and notifications | G-18 | S |
 
 Each M2 row gets the same 11-field block as M1 when it is started; its
 acceptance criteria are written then (stubs in ACCEPTANCE_CRITERIA.md).

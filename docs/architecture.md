@@ -112,6 +112,20 @@ passed as environment variables. The repository holds only `.env.example`
 (variable names). `.gitignore` excludes `.env` and key files. Enable GitHub
 secret scanning and push protection on the repository.
 
+In `variancelens`, secrets never reach a log line, traceback, alert or step
+record (NFR-002, G-18). `variancelens.redaction`, installed first thing by
+the CLI, replaces each of these with `[redacted]` in every log record,
+whichever library logged it and including tracebacks:
+- the settings' webhook URLs and SMTP password;
+- the value of every environment or `.env` variable whose name ends in
+  `_KEY`, `_TOKEN`, `_SECRET`, `PASSWORD` or `_WEBHOOK_URL`;
+- text that looks like a credential: Slack webhook URLs, `user:password@`
+  in URLs, `Bearer` tokens, `api_key=` style pairs, and `sk-`, `AIza`,
+  `xox?-` and `gh?_` keys.
+
+An uncaught exception is printed redacted too. Alerts and notifications
+pass through the same function before they are sent.
+
 ## Responsible AI
 
 | Risk | Control |

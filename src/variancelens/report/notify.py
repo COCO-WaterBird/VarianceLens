@@ -13,7 +13,7 @@ forced. A failed channel does not stop the other one.
 
 Webhook URLs and the SMTP password are secrets: errors are rebuilt without
 them (no exception chaining that could carry a URL) and every text that is
-logged or written passes through ``redact``. Transient failures (timeouts,
+logged or written passes through ``redact`` (``variancelens.redaction``, NFR-002). Transient failures (timeouts,
 connection errors, HTTP 429/5xx, SMTP 4xx) are retried with the policy in
 ``config/delivery.yaml`` (REQ-016, ``retry.py``); permanent ones fail at once.
 """
@@ -24,7 +24,6 @@ import hashlib
 import json
 import logging
 import os
-import re
 import smtplib
 import sys
 from dataclasses import dataclass
@@ -37,6 +36,7 @@ import requests
 
 from ..config import OUTPUTS_DIR, RUNS_DIR, SENT_LOG_NAME, Settings
 from ..files import write_files_atomic
+from ..redaction import redact
 from ..schemas import stamp
 from .markdown import finding_numbers, money, percent
 from .owners import Owners, load_owners
@@ -46,7 +46,6 @@ log = logging.getLogger(__name__)
 
 SLACK_TIMEOUT_S = 20
 SMTP_TIMEOUT_S = 30
-_SLACK_HOOK = re.compile(r"https://hooks\.slack(?:-gov)?\.com/\S+")
 KIND_LABEL = {
     "unallocated": "unallocated spend above threshold",
     "over_budget": "over budget",
@@ -71,13 +70,6 @@ class Message:
     facts_sha256: str
     subject: str
     text: str
-
-
-def redact(text: str, secrets: tuple[str, ...] = ()) -> str:
-    """``text`` without the given secret values or any Slack webhook URL."""
-    for secret in sorted(secrets, key=len, reverse=True):
-        text = text.replace(secret, "[redacted]")
-    return _SLACK_HOOK.sub("[redacted]", text)
 
 
 def facts_sha256(facts: dict[str, Any]) -> str:
