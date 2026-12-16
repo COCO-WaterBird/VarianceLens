@@ -46,7 +46,7 @@ STEPS = ("rebuild", "variance", "report", "showback", "ai-spend", "forecast", "n
 # The monthly close; the other steps run on demand and are never "due".
 MONTHLY_STEPS = ("rebuild", "report", "showback", "notify")
 ERROR_TEXT_LIMIT = 500
-BILLING_TABLES = ("raw_focus_billing", "raw_gcp_billing_export")
+BILLING_TABLES = ("raw_focus_billing", "raw_gcp_billing_export", "raw_cloudability_costs")
 
 
 def outcome(exit_code: int) -> str:

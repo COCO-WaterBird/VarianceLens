@@ -1,0 +1,58 @@
+# Cloudability-format CSV import (REQ-019): how an exported cost report maps
+# onto VarianceLens's raw table raw_cloudability_costs.
+#
+# MOCKED FORMAT. The column names below are an assumed shape of a Cloudability
+# cost report export (one row per day, vendor, account, service and region,
+# with unblended and amortized cost). They have NOT been checked against a
+# real Cloudability export, and there is no live Cloudability API integration.
+# A report exported with other column names is imported by editing `columns`
+# (left: VarianceLens field, right: the CSV header).
+#
+# The file is optional: put it in the data directory as cloudability_costs.csv
+# (data/examples/cloudability/ holds a mocked example). Without it the raw
+# table is empty and nothing changes. Bump `version` on every change.
+version: 1
+
+columns:
+  usage_date: "Date"                    # required, YYYY-MM-DD: the day of usage
+  vendor: "Vendor"                      # required: the cloud provider
+  account_id: "Account Identifier"      # optional
+  account_name: "Account Name"          # optional; allocation rules match it as sub_account_name
+  service_name: "Service Name"          # required
+  region: "Region"                      # optional
+  currency: "Currency"                  # optional; default_currency when the column is absent
+  unblended_cost: "Cost (Unblended)"    # required: staged as BilledCost (assumption, see docs/data_dictionary.md)
+  amortized_cost: "Cost (Amortized)"    # required: staged as EffectiveCost (assumption)
+
+default_currency: USD
+
+# Vendor values as provider names, so the same cloud has one name in every
+# source (the overlap check compares them). Vendors not listed keep their value.
+provider_names:
+  Amazon: Amazon Web Services
+  AWS: Amazon Web Services
+  Azure: Microsoft Azure
+  Google: Google Cloud
+  GCP: Google Cloud
+  Oracle: Oracle Cloud Infrastructure
+
+# Service names as FOCUS ServiceCategory values; any other service is 'Other'.
+# Allocation rules and the AI spend analysis use the category.
+service_categories:
+  Amazon Elastic Compute Cloud: Compute
+  AWS Lambda: Compute
+  Amazon Elastic Kubernetes Service: Compute
+  Virtual Machines: Compute
+  Amazon Simple Storage Service: Storage
+  Storage: Storage
+  Amazon Relational Database Service: Databases
+  Azure SQL Database: Databases
+  Amazon Redshift: Analytics
+  Amazon SageMaker: AI and Machine Learning
+  Amazon Bedrock: AI and Machine Learning
+  Azure OpenAI Service: AI and Machine Learning
+  Amazon Virtual Private Cloud: Networking
+  Amazon CloudFront: Networking
+  Virtual Network: Networking
+  Amazon CloudWatch: Management and Governance
+  AWS Key Management Service: Security

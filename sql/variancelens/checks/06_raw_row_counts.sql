@@ -1,12 +1,18 @@
 -- Every raw table holds exactly what the last load wrote (raw_load_manifest) and
 -- is not empty. A short or missing table usually means it expired in the
--- BigQuery sandbox (60 days) or a load was interrupted.
+-- BigQuery sandbox (60 days) or a load was interrupted. The Cloudability-format
+-- export (REQ-019) is optional: without a file it is empty and has no manifest
+-- row, which passes and is left out of the observed text.
 WITH counts AS (
-  SELECT 'raw_focus_billing' AS table_name, COUNT(*) AS n FROM {{ ds }}.raw_focus_billing
+  SELECT 'raw_focus_billing' AS table_name, FALSE AS is_optional, COUNT(*) AS n FROM {{ ds }}.raw_focus_billing
   UNION ALL
-  SELECT 'raw_gcp_billing_export' AS table_name, COUNT(*) AS n FROM {{ ds }}.raw_gcp_billing_export
+  SELECT 'raw_gcp_billing_export' AS table_name, FALSE AS is_optional, COUNT(*) AS n
+  FROM {{ ds }}.raw_gcp_billing_export
   UNION ALL
-  SELECT 'raw_budget' AS table_name, COUNT(*) AS n FROM {{ ds }}.raw_budget
+  SELECT 'raw_cloudability_costs' AS table_name, TRUE AS is_optional, COUNT(*) AS n
+  FROM {{ ds }}.raw_cloudability_costs
+  UNION ALL
+  SELECT 'raw_budget' AS table_name, FALSE AS is_optional, COUNT(*) AS n FROM {{ ds }}.raw_budget
 ),
 
 joined AS (
@@ -16,6 +22,8 @@ joined AS (
     m.row_count
   FROM counts AS c
   LEFT JOIN {{ ds }}.raw_load_manifest AS m ON m.table_name = c.table_name
+  -- an optional source that was not loaded: empty and unrecorded is correct
+  WHERE NOT (c.is_optional AND m.row_count IS NULL AND c.n = 0)
 )
 
 SELECT

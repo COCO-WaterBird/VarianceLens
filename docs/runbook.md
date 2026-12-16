@@ -118,7 +118,7 @@ Checks of the new `variancelens` package (`sql/variancelens/checks/`, run by
 | `commitment_purchase_effective_zero` | commitment Purchase with EffectiveCost <> 0 (FOCUS CAU-EffectiveCost-C-020-C): amortized cost would count the purchase twice | report to the data provider; do not send effective-cost figures until fixed |
 | `contracted_equals_list_without_negotiated_rate` | ContractedUnitPrice = ListUnitPrice but ContractedCost <> ListCost | inspect the prices of the lines; usually a provider export defect |
 | `commitment_cost_coverage` | per commitment and month, sum of EffectiveCost <> sum of BilledCost: purchase, used and unused lines do not add up | check that all three line kinds arrived for the month (late export) before escalating |
-| `raw_row_counts` | a raw table is empty, missing from `raw_load_manifest`, or holds a different row count than the load wrote (sandbox expiry, interrupted load) | run `make rebuild` (section 8) |
+| `raw_row_counts` | a raw table is empty, missing from `raw_load_manifest`, or holds a different row count than the load wrote (sandbox expiry, interrupted load). The optional `raw_cloudability_costs` may be empty without a manifest row (no export loaded) | run `make rebuild` (section 8) |
 | `staging_key_fields_not_null` | a field every figure depends on (provider, service, service category, charge category, charge and billing period start, billing month, currency, billed and effective cost) is NULL or blank: the provider changed the export | fix the source or the map in `sql/variancelens/staging/stg_billing.sql`, with a test |
 | `charge_period_in_billing_period` | a charge starts outside its billing period and is not `ChargeClass = Correction` (corrections for earlier periods are exempt): mis-dated or late lines | inspect the lines in `stg_billing`; confirm with the provider before sending |
 | `single_billing_currency` | more than one BillingCurrency; there is no FX conversion, and currencies are never added together | report each currency separately until FX conversion exists |
@@ -127,6 +127,7 @@ Checks of the new `variancelens` package (`sql/variancelens/checks/`, run by
 | `budget_coverage` (warn) | a department has cost in a month that has budget rows, but no budget row of its own (Unallocated and an unspread pool are exempt) | add the budget row (`scripts/make_sample.py` for the sample) and run `make rebuild`; until then its budget variance is n/a |
 | `shared_breakdown_reconciles` | for some department, month and metric, the rows of `mart_shared_breakdown` do not sum to its `shared_allocated` in `mart_department_monthly` within 0.01 (or one of the two is missing): the two marts were built from different data or one was changed after the build. `observed` names the largest difference | run `make rebuild`; if it persists, `SELECT * FROM variancelens.mart_shared_breakdown WHERE billing_month = '<month>' AND department = '<department>'` against the department row, and fix whichever mart no longer spreads the pool as `sql/variancelens/marts/mart_department_monthly.sql` does |
 | `shared_pools_distributed` | for some pool, month and metric, the cost in `mart_shared_pools` is 0.01 or more away from what `mart_shared_breakdown` spread from it plus its unspread row in `mart_department_monthly`: a pool lost or gained cost on the way (a wrong base, a receiver counted twice, a pool row dropped). `observed` names the pool, month, metric and difference (spread minus pool cost) | run `make rebuild`; if it persists, `SELECT * FROM variancelens.mart_shared_pools WHERE billing_month = '<month>' AND pool = '<pool>'` against `SUM(shared_amount)` in `mart_shared_breakdown` for that pool, and check that pool's `method` in `config/allocation_rules.yaml` (`shared_costs`) |
+| `cloudability_overlap` | a provider and billing month appear both in the Cloudability-format export and in another source (FOCUS or the GCP export): the same bill would be counted twice (REQ-019). `observed` gives the count and the first provider-month | remove those rows from `cloudability_costs.csv` or from the other file, then `make rebuild`. If the names differ only in spelling (for example `Google` and `Google Cloud`), they are already matched by `provider_names` in `config/cloudability_import.yaml`; add a missing spelling there (section 18) |
 
 4. Never bypass a blocking check to "just send it": a wrong number in front
    of the CFO costs more than a late report. Tell the report audience it is
@@ -613,6 +614,40 @@ seasonality and no confidence range.
 | `forecast.available: false`, `no daily usage line` | the month has only fees, purchases, credits or corrections so far | not an error; there is no run rate to project |
 | a department's forecast looks too high or too low | the last 7 days were unusual (a spike, an outage), or a one-off charge landed as daily usage | compare `daily_run_rate` with `trailing_mean_cost`, and look at the days in `rpt_daily_cost` |
 | department forecasts differ from `total.forecast_cost` by a few cents | each department figure is rounded on its own | not an error; the total is the month's figure |
+
+## 18. `variancelens`: Cloudability-format CSV import (mocked format)
+
+A Cloudability cost report exported as CSV can be imported as a third
+billing source (REQ-019). **The format is mocked.** The column names in
+`config/cloudability_import.yaml` are an assumed export shape, not checked
+against a real Cloudability export. There is no Cloudability API
+integration.
+
+To import: put the export as `cloudability_costs.csv` next to the other
+files and rebuild from that directory
+(`uv run python -m variancelens rebuild --sample-dir <dir>`).
+`data/examples/cloudability/` has a mocked example and the exact commands.
+Without the file, `raw_cloudability_costs` is empty and nothing changes.
+
+Every row is checked before any table is written: the required columns,
+dates (`YYYY-MM-DD`), amounts (at most 9 decimal places) and currency codes.
+Imported lines are staged as `source_system = 'CLOUDABILITY'`, reconciled
+with the raw file, allocated by the same rules (by account name, provider,
+service, category or region; tags are not imported), and used by every
+analysis. Assumptions, all labelled in `docs/data_dictionary.md`:
+unblended cost is BilledCost, amortized cost is EffectiveCost, each row is
+one day of usage, and the billing month is the usage month.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `rebuild` exit 1, `missing required columns: ['Cost (Unblended) (unblended_cost)'] ... MOCKED FORMAT` | the export names the column otherwise | map the real header under `columns` in `config/cloudability_import.yaml` (bump `version`), then rebuild |
+| `rebuild` exit 1, `line N, column Date: ... is not a date YYYY-MM-DD` (or not a number, empty but required, a bad currency) | a value the import cannot type | fix the export, or re-export with ISO dates and plain numbers; nothing was loaded |
+| `rebuild` exit 1, `has no data rows; remove the file to import nothing` | header only | remove the file, or export again |
+| `columns not imported (...)` in the log | the export has columns the mapping does not name | not an error; map a column if it should be used |
+| `cloudability_overlap` fails | the export repeats a cloud and month that another source also has | section 2: remove the duplicate cloud from one of the files |
+| imported cost lands in `Unallocated` | no rule matches the account name, provider or service (tags are not imported) | add a rule on `sub_account_name` or `provider` to `config/allocation_rules.yaml` (bump `version`) |
+| a service is in category `Other` | it is not listed under `service_categories` | add it there if a rule or the AI spend analysis needs its category |
+| `status` warns `raw_cloudability_costs: charges for <month> cover ... only` | the export does not cover the whole month | not an error if the export is month to date; export the whole month for the close |
 
 ## Escalation
 

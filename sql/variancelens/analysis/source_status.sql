@@ -9,6 +9,7 @@ WITH billing AS (
   SELECT
     CASE source_system
       WHEN 'FOCUS' THEN 'raw_focus_billing'
+      WHEN 'CLOUDABILITY' THEN 'raw_cloudability_costs'
       ELSE 'raw_gcp_billing_export'
     END AS table_name,
     COUNT(*) AS lines_in_month,

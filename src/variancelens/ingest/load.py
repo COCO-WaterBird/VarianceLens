@@ -27,6 +27,7 @@ import pyarrow as pa
 
 from ..config import ROOT, SAMPLE_COMMAND, SAMPLE_DIR
 from ..warehouse import Warehouse
+from . import cloudability
 
 DATA_SOURCE = "sample"
 
@@ -90,6 +91,8 @@ SOURCES = (
     ),
 )
 MANIFEST_TABLE = "raw_load_manifest"
+# Optional, read by ingest.cloudability (its columns come from config/cloudability_import.yaml).
+CLOUDABILITY_SOURCE = SourceFile(cloudability.TABLE, cloudability.FILE_NAME)
 
 
 class SourceMissing(FileNotFoundError):
@@ -199,17 +202,33 @@ def _manifest(prepared: list[_Prepared], loaded_at: datetime) -> pa.Table:
     )
 
 
+def _prepare_cloudability(sample_dir: Path) -> _Prepared | None:
+    """The optional Cloudability-format export (REQ-019, mocked format), or ``None`` without the file."""
+    path = sample_dir / cloudability.FILE_NAME
+    if not path.is_file():
+        return None
+    data = cloudability.read_export(path, cloudability.load_config())
+    return _Prepared(CLOUDABILITY_SOURCE, path, data, hashlib.sha256(path.read_bytes()).hexdigest())
+
+
 def load_sample(
     wh: Warehouse, sample_dir: Path = SAMPLE_DIR, *, loaded_at: datetime | None = None
 ) -> list[LoadedTable]:
     """Replace every raw table with the files in ``sample_dir`` and write the load manifest.
 
     Raises ``SourceMissing`` for a missing or empty file and ``ValueError`` for a
-    malformed one; in both cases no table is written.
+    malformed one; in both cases no table is written. ``cloudability_costs.csv``
+    is optional: without it ``raw_cloudability_costs`` is replaced by an empty
+    table and the manifest has no row for it.
     """
     prepared = [_prepare(source, sample_dir) for source in SOURCES]
+    optional = _prepare_cloudability(sample_dir)
+    if optional is not None:
+        prepared.append(optional)
     loaded_at = (loaded_at or datetime.now(UTC)).astimezone(UTC)
     for p in prepared:
         wh.replace_table(p.source.table, p.data)
+    if optional is None:
+        wh.replace_table(cloudability.TABLE, cloudability.empty_table())
     wh.replace_table(MANIFEST_TABLE, _manifest(prepared, loaded_at))
     return [LoadedTable(p.source.table, _display_path(p.path), p.data.num_rows, p.sha256) for p in prepared]

@@ -57,8 +57,32 @@ value with more than 9 decimal places is rejected, never rounded.
 | `raw_focus_billing` | `focus_billing.csv`, all columns |
 | `raw_gcp_billing_export` | `gcp_billing_export.csv`, all columns; `cost`, `cost_at_list`, `credits_amount`, `usage_amount` decimal |
 | `raw_budget` | `budget.csv`; a duplicate department x month is rejected |
-| `raw_load_manifest` | one row per raw table: `data_source` (`sample`), `table_name`, `source_file`, `row_count`, `file_sha256`, `loaded_at` (UTC) |
+| `raw_cloudability_costs` | optional `cloudability_costs.csv`, a Cloudability-format cost report (REQ-019, **mocked format**: see "Cloudability-format import" below). Columns renamed by `config/cloudability_import.yaml`: `usage_date` (DATE), `vendor`, `account_id`, `account_name`, `service_name`, `region`, `currency` (`default_currency` when the export has no currency column), `unblended_cost`, `amortized_cost` (decimal). Unmapped columns are not loaded. Without the file: an empty table and no manifest row |
+| `raw_load_manifest` | one row per loaded raw table (the Cloudability export only when present): `data_source` (`sample`), `table_name`, `source_file`, `row_count`, `file_sha256`, `loaded_at` (UTC) |
 | `raw_llm_usage` | `runs/variancelens/llm_usage.jsonl`, loaded by `variancelens.ingest.llm_usage.load_llm_usage` when `ai-spend` runs (REQ-011), not by `make rebuild`; replaced whole. Every line is checked first (`status` in `ok`, `error`, `refused_budget`; `attempt` and token counts integers >= 0; `called_at` a timestamp with time zone; `cost_usd` decimal); a bad line names its line number. Only run, call, month, model, prompt, status, token, time and cost fields are loaded: no prompt text, output or input hash |
+
+### Cloudability-format import (REQ-019, mocked format)
+
+**Mocked.** The export shape is assumed, not taken from or checked against a
+real Cloudability export, and there is no API integration. The example
+`data/examples/cloudability/cloudability_costs.csv` is synthetic.
+
+| `stg_billing` column | From the export | Assumption |
+|---|---|---|
+| `source_system` | `'CLOUDABILITY'` | |
+| `provider_name`, `publisher_name`, `invoice_issuer_name` | `vendor`, through `provider_names` (for example `Amazon` -> `Amazon Web Services`); unlisted vendors keep their value | the vendor is the provider and the invoice issuer |
+| `sub_account_id`, `sub_account_name` | `account_id`, `account_name` | |
+| `service_name`, `service_category` | `service_name`; category through `service_categories`, else `Other` | the export has no FOCUS ServiceCategory |
+| `region_id` | `region` | |
+| `charge_category`, `charge_frequency` | `Usage`, `Usage-Based` | every row is usage. Credits, purchases, tax and corrections cannot be told apart, and no row is a correction |
+| `charge_period_start` / `_end` | `usage_date` to the next day (UTC) | one row is one day |
+| `billing_period_start` / `_end`, `billing_month` | the calendar month of `usage_date` | the billing month is the usage month |
+| `billed_cost` | `unblended_cost` | unblended cost is what is invoiced (BilledCost) |
+| `effective_cost` | `amortized_cost` | amortized cost spreads commitment purchases over their use (EffectiveCost) |
+| `line_id`, billing account, SKU, resource, prices, quantities, `tags` | NULL | not in the assumed export; tag rules do not match these lines |
+
+Check `cloudability_overlap` (error) blocks a provider and billing month that
+is in the export and in another source, so a cloud bill is never counted twice.
 
 ### Staging: `variancelens.stg_billing` (one row per source line)
 
@@ -134,7 +158,7 @@ data quality (`raw_row_counts`, `staging_key_fields_not_null`,
 `duplicate_line_ids`) and `cost_reconciliation` over `mart_reconciliation`
 (every layer has raw's line count and a total less than 0.01 away, per
 metric), `budget_coverage` over `mart_department_monthly` and
-`raw_budget`, `shared_pools_distributed` (each pool of `mart_shared_pools` is spread or kept unspread in full, within 0.01 per pool, month and metric), and `shared_breakdown_reconciles` (`mart_shared_breakdown`
+`raw_budget`, `cloudability_overlap` (no provider and billing month in both the Cloudability export and another source, REQ-019), `shared_pools_distributed` (each pool of `mart_shared_pools` is spread or kept unspread in full, within 0.01 per pool, month and metric), and `shared_breakdown_reconciles` (`mart_shared_breakdown`
 sums to `shared_allocated` per department, month and metric).
 `charge_category_values` and `budget_coverage` warn; the rest are errors. Causes and actions: `docs/runbook.md` section 2.
 
