@@ -8,6 +8,13 @@ name: variancelens
 # The warehouse is the repository variable VARIANCELENS_BACKEND: bigquery (needs
 # GCP_PROJECT_ID, GCP_WIF_PROVIDER, GCP_SERVICE_ACCOUNT) or, when unset, a
 # throwaway DuckDB file. Runbook section 16.
+#
+# Two jobs: `prepare` builds the report and showback, `deliver` sends the
+# notification. `deliver` runs in the GitHub environment variancelens-delivery:
+# with required reviewers set on it (Settings > Environments) nobody is told
+# until someone approves, and an approval later than
+# VARIANCELENS_APPROVAL_MAX_AGE_HOURS (default 72) is refused (G-19, runbook
+# section 13). Without reviewers it runs at once, as before.
 on:
   schedule:
     - cron: "0 13 * * *"
@@ -31,18 +38,22 @@ permissions:
   contents: read
   id-token: write # Workload Identity Federation (bigquery only): no key file anywhere
 
-concurrency:
-  group: variancelens
-  cancel-in-progress: false
-
 defaults:
   run:
     shell: bash # -eo pipefail: a failing command fails its step, even in a pipe
 
 jobs:
-  run:
+  prepare:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # One build at a time. Per job, so a delivery waiting for approval holds up no daily status run.
+    concurrency:
+      group: variancelens
+      cancel-in-progress: false
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      month: ${{ steps.month.outputs.month }}
+      prepared_at: ${{ steps.prepared.outputs.prepared_at }}
     env:
       VARIANCELENS_BACKEND: ${{ vars.VARIANCELENS_BACKEND || 'duckdb' }}
       GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
@@ -145,11 +156,11 @@ jobs:
           MONTH: ${{ steps.month.outputs.month }}
         run: uv run python -m variancelens showback --month "$MONTH"
 
-      - name: Notify
+      # Set only when report and showback succeeded: the deliver job starts from it.
+      - name: Mark report prepared
+        id: prepared
         if: steps.plan.outputs.mode != 'status'
-        env:
-          MONTH: ${{ steps.month.outputs.month }}
-        run: uv run python -m variancelens notify --month "$MONTH"
+        run: echo "prepared_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
       # Also after a failed step: the status names what failed and what to do next.
       - name: Status
@@ -200,4 +211,87 @@ jobs:
           fi
           curl -sS --fail -X POST -H 'Content-type: application/json' \
             --data "{\"text\":\"VarianceLens alert: scheduled workflow failed (${MODE:-unknown}): ${RUN_URL}\"}" \
+            "$ALERT_URL" > /dev/null
+
+  # Delivery, held for approval when the environment has required reviewers (G-19). It needs only the
+  # files from prepare, not the warehouse. It runs when report and showback were made, even if the
+  # status step after them failed: status never blocked delivery.
+  deliver:
+    needs: prepare
+    if: ${{ !cancelled() && needs.prepare.outputs.prepared_at != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: variancelens-delivery
+    concurrency:
+      group: variancelens-delivery
+      cancel-in-progress: false
+    env:
+      VARIANCELENS_BACKEND: ${{ vars.VARIANCELENS_BACKEND || 'duckdb' }}
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+      ALERT_SLACK_WEBHOOK_URL: ${{ secrets.ALERT_SLACK_WEBHOOK_URL }}
+      SMTP_HOST: ${{ vars.SMTP_HOST }}
+      SMTP_PORT: ${{ vars.SMTP_PORT || '587' }}
+      SMTP_USER: ${{ vars.SMTP_USER }}
+      SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+      EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+      EMAIL_TO: ${{ vars.EMAIL_TO }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked --no-dev
+
+      # The report files and the logs exactly as prepare left them (its artifact keeps the paths).
+      - name: Download prepared report
+        uses: actions/download-artifact@v4
+        with:
+          name: variancelens-${{ needs.prepare.outputs.mode }}-${{ github.run_id }}
+
+      - name: Notify
+        env:
+          MONTH: ${{ needs.prepare.outputs.month }}
+          PREPARED_AT: ${{ needs.prepare.outputs.prepared_at }}
+          MAX_AGE_HOURS: ${{ vars.VARIANCELENS_APPROVAL_MAX_AGE_HOURS || '72' }}
+        run: |
+          uv run python -m variancelens notify --month "$MONTH" --prepared-at "$PREPARED_AT" --max-age-hours "$MAX_AGE_HOURS"
+
+      # A new key: cache keys cannot be overwritten, and prepare saved under the run id already.
+      - name: Save delivery and step logs
+        if: always() && hashFiles('runs/variancelens/*.jsonl') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            runs/variancelens/notifications.jsonl
+            runs/variancelens/steps.jsonl
+          key: variancelens-logs-${{ github.run_id }}-deliver
+
+      - name: Upload delivery logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: variancelens-delivery-${{ github.run_id }}
+          path: |
+            outputs/variancelens/
+            runs/variancelens/
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Alert on delivery failure
+        if: failure()
+        env:
+          ALERT_URL: ${{ secrets.ALERT_SLACK_WEBHOOK_URL || secrets.SLACK_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$ALERT_URL" ]; then
+            echo "No alert webhook configured; the failed run is visible in Actions."
+            exit 0
+          fi
+          curl -sS --fail -X POST -H 'Content-type: application/json' \
+            --data "{\"text\":\"VarianceLens alert: report delivery failed: ${RUN_URL}\"}" \
             "$ALERT_URL" > /dev/null

@@ -334,10 +334,11 @@ Scope:
     finding (RPT-02);
   * a dry run when nothing is configured;
   * no repeat sends across runs (G-16);
-  * delivery of the `report` command's alerts.
+  * delivery of the `report` command's alerts;
+  * the optional approval gate with expiry (RPT-03, G-19, added
+    2026-12-15: AC-REQ-013-6..7).
 * Out of scope:
   * retries on transient errors (G-15, REQ-016);
-  * the approval gate (RPT-03, G-19, P2);
   * tickets and direct messages (RPT-05);
   * showback and AI-spend notifications.
 
@@ -388,6 +389,30 @@ Scope:
   * A failed alert delivery is logged without secrets and never changes the
     run's exit code.
   * With nothing configured, the alert is only logged.
+* **AC-REQ-013-6** (G-19) `notify --prepared-at TIME --max-age-hours H`
+  refuses a report prepared more than `H` hours earlier.
+  * `TIME` is UTC (`2026-12-03T15:20:00Z`); a time without a time zone, a
+    time more than 5 minutes in the future, `H` <= 0, or one option without
+    the other is refused.
+  * A refused report sends nothing to any channel, writes no outbox and no
+    sent record; the command exits 1 and sends the alert "<month> report
+    not sent: approval window passed".
+  * Within the window, delivery is unchanged; without the options, `notify`
+    behaves as before.
+  * A report file whose status is neither `verified` nor `fallback` is
+    never sent.
+* **AC-REQ-013-7** (G-19) In `.github/workflows/variancelens.yml`,
+  `notify` runs only in a `deliver` job that:
+  * needs the `prepare` job (rebuild, report, showback, status) and runs in
+    the GitHub environment `variancelens-delivery`, so required reviewers
+    on that environment hold it until approved (none = runs at once);
+  * runs only when the report and showback were made, and never in a
+    cancelled run;
+  * passes the time `prepare` finished the report and the window
+    (repository variable `VARIANCELENS_APPROVAL_MAX_AGE_HOURS`, default
+    72) to `notify`;
+  * takes the report files from `prepare`'s artifact, without the
+    warehouse or an LLM key, and saves the delivery log for the next run.
 
 ### REQ-014 Workflow Automation and Scheduling (written 2026-12-14)
 

@@ -432,6 +432,23 @@ outputs or error messages; they show as `[redacted]`. So do API keys and other v
 | a stakeholder got the same month twice | the report changed between sends (status, for example fallback then verified, or figures after a rebuild) | intended: a changed report is a new message. Check `report_status` and `facts_sha256` in `notifications.jsonl` |
 | "VarianceLens alert: ... report blocked" | a blocking check failed or the total did not reconcile | section 2 |
 | "VarianceLens alert: ... report sent as data only" | the AI commentary failed verification, a cap was reached or the call failed | section 10; the data-only report is still correct |
+| exit 1, `has status 'draft'; only verified or fallback reports are sent` | the report file was edited or produced by something other than `report` | regenerate it with `report --month` |
+| exit 1, alert "<month> report not sent: approval window passed" | the delivery was approved more than `--max-age-hours` after the report was prepared (see below) | run the workflow again for that month and approve the new run in time |
+| exit 1, `--prepared-at ... is in the future` | the clock of the machine that prepared the report is ahead by more than 5 minutes, or the time was typed by hand | pass the real UTC time (`date -u +%Y-%m-%dT%H:%M:%SZ`) |
+
+**Approval window (G-19).** In the scheduled workflow, `notify` runs in a
+separate `deliver` job (section 16) with `--prepared-at` (when the report was
+finished, UTC) and `--max-age-hours` (repository variable
+`VARIANCELENS_APPROVAL_MAX_AGE_HOURS`, default 72). When someone approves
+later than that, the report may no longer match the data, so nothing is
+sent: no message, no outbox and no record. `notify` exits 1 and sends the
+alert. A late approval is treated as not approved. To deliver, prepare a
+fresh report and approve that one. Locally, the options are optional and
+`notify` behaves as before:
+
+```bash
+uv run python -m variancelens notify --month 2026-11 --prepared-at 2026-12-03T15:20:00Z --max-age-hours 72
+```
 
 ## 14. `variancelens`: recover a failed monthly run
 
@@ -534,8 +551,28 @@ affected.
 | Schedule | Mode | Month | Steps after `rebuild` |
 |---|---|---|---|
 | daily 13:00 | `status` | latest in the data | `status` |
-| Mondays 14:00 | `weekly` | latest in the data (month to date) | `report`, `showback`, `notify`, `status` |
-| 3rd of the month 15:00 | `close` | the previous calendar month | `report`, `showback`, `notify`, `status` |
+| Mondays 14:00 | `weekly` | latest in the data (month to date) | `report`, `showback`, `status`, then `notify` (job `deliver`) |
+| 3rd of the month 15:00 | `close` | the previous calendar month | `report`, `showback`, `status`, then `notify` (job `deliver`) |
+
+**Two jobs (G-19).** `prepare` rebuilds the tables and makes the report,
+showback and status. `deliver` sends the notification. It starts only when
+the report and showback were made (a failed `status` does not stop it), and
+never in a cancelled run. It downloads prepare's artifact, so it needs no
+warehouse access and no LLM key. `deliver` runs in the GitHub environment
+`variancelens-delivery`:
+
+* **No required reviewers** (the default): it runs at once, as before.
+* **Required reviewers** (Settings > Environments > `variancelens-delivery`
+  > Required reviewers): the run waits on the Actions page until a reviewer
+  approves or rejects. Read the report in the artifact first. Rejecting
+  sends nothing. Approving later than `VARIANCELENS_APPROVAL_MAX_AGE_HOURS`
+  (default 72) after the report was prepared sends nothing either, and
+  alerts (section 13). GitHub itself cancels a job still waiting after 30
+  days.
+
+Only one `prepare` runs at a time, and only one `deliver`. A delivery
+waiting for approval holds up no daily `status` run. If a second delivery
+queues while one waits, GitHub cancels the older pending one.
 
 The month comes from `python -m variancelens month --pick latest|previous`.
 `status` runs even after a failed step. Its JSON is
@@ -554,6 +591,8 @@ and `runs/variancelens/` as the artifact `variancelens-<mode>-<run id>`
 | `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | secrets | that model's provider |
 | `SLACK_WEBHOOK_URL`, `ALERT_SLACK_WEBHOOK_URL`, `SMTP_PASSWORD` | secrets | delivery and alerts; unset = dry run (outbox in the artifact) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `EMAIL_FROM`, `EMAIL_TO` | variables | email |
+| `VARIANCELENS_APPROVAL_MAX_AGE_HOURS` | variable | hours an approval may come after the report was prepared; unset = 72 |
+| environment `variancelens-delivery` | Settings > Environments | created by the first run; add required reviewers to hold delivery for approval |
 
 With nothing set, every run works: DuckDB, offline model, dry-run
 notification. Nothing is sent.
@@ -584,6 +623,10 @@ keep every copy.
 | `Choose month` fails: `not a month (YYYY-MM)` | a dispatched `month` input is malformed | dispatch again with `YYYY-MM` |
 | `Rebuild` or `Report` exit 2, summary "NOT healthy" | a blocking check (section 2) | fix the data in `data/sample/`, then dispatch again |
 | `Notify` fails, others green | a channel failed after its retries (section 13) | dispatch the same mode and month again: only the failed channel is sent |
+| run shows "Waiting" at `deliver` | required reviewers are set on `variancelens-delivery` | a reviewer reads the artifact and approves or rejects on the run page |
+| `Notify` fails: `approval window passed` | approved too late (section 13) | dispatch the same mode and month again and approve within the window |
+| `deliver` skipped | the report or showback step failed, or the run was cancelled | fix the failed step (summary), then dispatch again |
+| `Download prepared report` fails: artifact not found | prepare's upload failed or was skipped | read prepare's `Upload outputs and logs` step; dispatch again |
 | a stakeholder got the same report twice | the log cache was evicted (see above), or the report changed | check `facts_sha256` in the artifact's `notifications.jsonl` |
 | Slack "VarianceLens alert: scheduled workflow failed (mode)" | a step failed before a command could alert by itself (install, sign-in, rebuild) | open the run link in the message |
 

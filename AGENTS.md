@@ -143,7 +143,7 @@ uv run python -m variancelens ai-spend --month 2026-11     # variancelens: AI se
 uv run python -m variancelens forecast --month 2026-12     # variancelens: month-end forecast of a month in progress (run rate, shared pools, trailing mean vs budget), JSON on stdout (--metric); none for a complete month; exit 2 if a check or the total fails
 uv run python -m variancelens month --pick latest          # variancelens: the month a scheduled run uses (previous = month before today, latest = in the data)
 uv run python -m variancelens status --month 2026-11       # variancelens: workflow status (last run of each step, sources, checks, next action); changes nothing; exit 1 / 2 when unhealthy
-uv run python -m variancelens notify --month 2026-11       # variancelens: report notification to Slack / email with an owner per finding; dry run (outbox_<month>.json) when none configured; skips a report already sent (--force-send); exit 1 if a channel fails
+uv run python -m variancelens notify --month 2026-11       # variancelens: report notification to Slack / email with an owner per finding; dry run (outbox_<month>.json) when none configured; skips a report already sent (--force-send); --prepared-at TIME --max-age-hours H refuses a late approval (G-19); exit 1 if a channel fails
 make demo                                                  # variancelens: rebuild + report + showback for 2026-11 (LLM_MODEL, offline by default)
 make evals                                                 # variancelens: score LLM_MODEL on every case in evals/cases/ (exit 1 if one fails)
 ```
@@ -559,6 +559,9 @@ No linter or formatter is configured. Match the surrounding code.
 
 `.github/workflows/variancelens.yml` runs `status` daily, a month-to-date
 report every Monday and the month-end close on the 3rd (runbook section 16),
+in two jobs: `prepare` (rebuild, report, showback, status) and `deliver`
+(notify, in the environment `variancelens-delivery`, held for approval when
+reviewers are set; runbook section 13 for the approval window),
 on BigQuery when the repository variable `VARIANCELENS_BACKEND` is `bigquery`,
 else on a throwaway DuckDB file. `monthly_report.yml` (old pipeline) runs only
 by hand. Mirror the CI steps locally when validating a change end to end.

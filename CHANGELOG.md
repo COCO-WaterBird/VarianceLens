@@ -4,6 +4,12 @@ One line per change or fix. Newest first.
 
 ## 2026-12-15
 
+- REQ-013 (G-19): optional approval gate before the scheduled report is sent.
+  - `variancelens.yml` is split into a `prepare` job (rebuild, report, showback, status) and a `deliver` job (notify). `deliver` runs in the GitHub environment `variancelens-delivery`: with required reviewers set on it, nothing is sent until someone approves; without reviewers it runs at once, as before.
+  - `notify --prepared-at TIME --max-age-hours H` refuses an approval more than `H` hours after the report was prepared (repository variable `VARIANCELENS_APPROVAL_MAX_AGE_HOURS`, default 72): nothing is sent or recorded, exit 1 and an alert.
+  - `notify` sends only a `verified` or `fallback` report file.
+  - Concurrency is per job, so a delivery waiting for approval holds up no daily status run.
+  - Acceptance criteria AC-REQ-013-6..7 written [REQ-013].
 - REQ-019: Cloudability-format CSV import (**mocked format**, no live API).
   - An optional `cloudability_costs.csv` next to the other input files is loaded into the new `raw_cloudability_costs`. The column names in `config/cloudability_import.yaml` (version 1) are an assumed export shape, never checked against a real Cloudability export; a real export is mapped by editing them.
   - Lines are staged as `source_system = 'CLOUDABILITY'`, then reconciled, allocated and analysed like the other sources. The labelled assumptions: unblended = BilledCost, amortized = EffectiveCost, one row = one day of usage, billing month = usage month. Tags are not imported.

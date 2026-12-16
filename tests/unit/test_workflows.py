@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -38,13 +38,31 @@ def workflow() -> dict[str, Any]:
     return load(WORKFLOW)
 
 
+def by_name(job: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {s.get("name", s.get("uses")): s for s in job["steps"]}
+
+
 @pytest.fixture(scope="module")
 def steps(workflow: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    return {s.get("name", s.get("uses")): s for s in workflow["jobs"]["run"]["steps"]}
+    return by_name(workflow["jobs"]["prepare"])
+
+
+@pytest.fixture(scope="module")
+def deliver(workflow: dict[str, Any]) -> dict[str, Any]:
+    return workflow["jobs"]["deliver"]
+
+
+def all_steps(workflow: dict[str, Any]) -> list[dict[str, Any]]:
+    return [step for job in workflow["jobs"].values() for step in job["steps"]]
 
 
 def commands(script: str) -> list[list[str]]:
     return [shlex.split(m.group(1).strip()) for m in COMMAND.finditer(script)]
+
+
+def substitute(argv: list[str], month: str, prepared_at: str) -> list[str]:
+    values = {"$MONTH": month, "$PREPARED_AT": prepared_at, "$MAX_AGE_HOURS": "72"}
+    return [values.get(a, a) for a in argv]
 
 
 # --------------------------------------------------------------------------- AC-REQ-014-1
@@ -65,8 +83,11 @@ def test_manual_dispatch_and_one_run_at_a_time_ac_req_014_1(workflow: dict[str, 
     inputs = workflow["on"]["workflow_dispatch"]["inputs"]
     assert inputs["mode"]["options"] == ["status", "weekly", "close"] and inputs["mode"]["default"] == "status"
     assert set(inputs) == {"mode", "month", "model"}
-    assert workflow["concurrency"] == {"group": "variancelens", "cancel-in-progress": False}
-    assert workflow["jobs"]["run"]["timeout-minutes"] == 30
+    assert "concurrency" not in workflow  # per job: a delivery waiting for approval must not hold up status runs
+    prepare = workflow["jobs"]["prepare"]
+    assert prepare["concurrency"] == {"group": "variancelens", "cancel-in-progress": False}
+    assert prepare["timeout-minutes"] == 30
+    assert list(workflow["jobs"]) == ["prepare", "deliver"]
 
 
 # --------------------------------------------------------------------------- AC-REQ-014-2
@@ -82,14 +103,14 @@ def test_steps_in_order_ac_req_014_2(steps: dict[str, Any]) -> None:
         "Choose month",
         "Report",
         "Showback",
-        "Notify",
+        "Mark report prepared",
         "Status",
         "Save delivery and step logs",
         "Upload outputs and logs",
         "Alert on workflow failure",
     ]
     assert steps["Install"]["run"] == "uv sync --locked --no-dev"
-    for name in ("Report", "Showback", "Notify"):
+    for name in ("Report", "Showback", "Mark report prepared"):
         assert steps[name]["if"] == "steps.plan.outputs.mode != 'status'"
     assert steps["Choose month"]["if"].startswith("always()")
     assert steps["Status"]["if"] == "always() && steps.month.outputs.month != ''"
@@ -114,9 +135,9 @@ def test_every_command_parses_with_the_cli_ac_req_014_2(workflow: dict[str, Any]
     """AC-REQ-014-2: each variancelens command in the workflow is valid for the package's command line."""
     parser = pipeline.build_parser()
     found = []
-    for step in workflow["jobs"]["run"]["steps"]:
+    for step in all_steps(workflow):
         for argv in commands(step.get("run", "")):
-            parser.parse_args([a.replace("$MONTH", "2026-11") for a in argv])
+            parser.parse_args(substitute(argv, "2026-11", "2026-12-03T15:20:00Z"))
             found.append(argv[0])
     assert sorted(found) == ["month", "month", "notify", "rebuild", "report", "showback", "status"]
 
@@ -131,15 +152,17 @@ def test_month_is_validated_and_pipefail_is_on_ac_req_014_2(workflow: dict[str, 
 def test_permissions_secrets_and_defaults_ac_req_014_3(workflow: dict[str, Any], steps: dict[str, Any]) -> None:
     """AC-REQ-014-3: least privilege; secrets and inputs only through env; runs without any secret by default."""
     assert workflow["permissions"] == {"contents": "read", "id-token": "write"}
-    for step in workflow["jobs"]["run"]["steps"]:
+    for step in all_steps(workflow):
         script = step.get("run", "")
         assert "${{" not in script, (step.get("name"), "expressions belong in env, not in the script")
+    for job in workflow["jobs"].values():
+        assert "permissions" not in job  # no job widens the workflow's permissions
     auth = steps["Authenticate to Google Cloud (Workload Identity Federation)"]
     assert auth["if"] == "env.VARIANCELENS_BACKEND == 'bigquery'"
     assert set(auth["with"]) == {"workload_identity_provider", "service_account"}
     text = WORKFLOW.read_text(encoding="utf-8")
     assert "credentials_json" not in text and "GOOGLE_APPLICATION_CREDENTIALS" not in text
-    env = workflow["jobs"]["run"]["env"]
+    env = workflow["jobs"]["prepare"]["env"]
     assert env["VARIANCELENS_BACKEND"] == "${{ vars.VARIANCELENS_BACKEND || 'duckdb' }}"
     assert env["LLM_MODEL"] == "${{ inputs.model || vars.LLM_MODEL || 'offline' }}"
     for name in ("SLACK_WEBHOOK_URL", "ALERT_SLACK_WEBHOOK_URL", "SMTP_PASSWORD", "GEMINI_API_KEY"):
@@ -187,6 +210,7 @@ def test_workflow_sequence_runs_locally_ac_req_014_5(
     mode: str,
     month_input: str | None,
     steps: dict[str, Any],
+    deliver: dict[str, Any],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: Any,
@@ -194,6 +218,7 @@ def test_workflow_sequence_runs_locally_ac_req_014_5(
     """AC-REQ-014-5: the workflow's own commands, in its order, on DuckDB offline: all exit 0, status healthy.
 
     ``close`` is dispatched with month 2026-11 (the previous calendar month depends on today's date).
+    The prepare job ends with status; the deliver job then notifies within the approval window (G-19).
     """
     monkeypatch.setenv("VARIANCELENS_BACKEND", "duckdb")
     monkeypatch.setenv("VARIANCELENS_DUCKDB_PATH", str(tmp_path / "local.duckdb"))
@@ -201,9 +226,10 @@ def test_workflow_sequence_runs_locally_ac_req_014_5(
     monkeypatch.setenv("LLM_MODEL", "offline")
     monkeypatch.chdir(tmp_path)  # outputs go to the package defaults; keep them out of the repository
     out, runs = tmp_path / "out", tmp_path / "runs"
+    prepared_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def run(argv: list[str], month: str | None = None) -> str:
-        argv = [a.replace("$MONTH", month or "") for a in argv]
+        argv = substitute(argv, month or "", prepared_at)
         if argv[0] in ("report", "notify"):
             argv += ["--out-dir", str(out), "--runs-dir", str(runs)]
         elif argv[0] == "showback":
@@ -218,10 +244,15 @@ def test_workflow_sequence_runs_locally_ac_req_014_5(
         (latest,) = [c for c in commands(steps["Choose month"]["run"]) if c[-1] == "latest"]
         month = run(latest).strip()
     assert month == "2026-11"
-    for name in ("Report", "Showback", "Notify"):
+    for name in ("Report", "Showback"):
         (argv,) = commands(steps[name]["run"])
         run(argv, month)
     (status_argv,) = commands(steps["Status"]["run"])
+    status = json.loads(run(status_argv, month))
+    assert (status["healthy"], status["problems"]) == (True, [])
+    assert [s["step"] for s in status["steps"] if s["last_status"] == "ok"] == ["rebuild", "report", "showback"]
+    (notify_argv,) = commands(by_name(deliver)["Notify"]["run"])
+    run(notify_argv, month)
     status = json.loads(run(status_argv, month))
     assert (status["healthy"], status["problems"], status["next_action"]) == (True, [], None)
     assert [s["step"] for s in status["steps"] if s["last_status"] == "ok"] == [
@@ -230,3 +261,57 @@ def test_workflow_sequence_runs_locally_ac_req_014_5(
         "showback",
         "notify",
     ]
+
+
+# --------------------------------------------------------------------------- AC-REQ-013-7
+def test_delivery_waits_in_an_environment_ac_req_013_7(workflow: dict[str, Any], deliver: dict[str, Any]) -> None:
+    """AC-REQ-013-7: notify runs only in the deliver job, after prepare, in the environment reviewers can gate."""
+    assert deliver["needs"] == "prepare"
+    assert deliver["environment"] == "variancelens-delivery"
+    assert deliver["concurrency"] == {"group": "variancelens-delivery", "cancel-in-progress": False}
+    # Status after the report may fail (exit 1 or 2) without holding the report back; a cancelled run never sends.
+    assert deliver["if"] == "${{ !cancelled() && needs.prepare.outputs.prepared_at != '' }}"
+    outputs = workflow["jobs"]["prepare"]["outputs"]
+    assert outputs["prepared_at"] == "${{ steps.prepared.outputs.prepared_at }}"
+    assert outputs["month"] == "${{ steps.month.outputs.month }}"
+    assert outputs["mode"] == "${{ steps.plan.outputs.mode }}"
+    notifying = [
+        (job_name, step.get("name"))
+        for job_name, job in workflow["jobs"].items()
+        for step in job["steps"]
+        for argv in commands(step.get("run", ""))
+        if argv[0] == "notify"
+    ]
+    assert notifying == [("deliver", "Notify")]
+    assert "GEMINI_API_KEY" not in deliver["env"] and "LLM_MODEL" not in deliver["env"]  # delivery calls no model
+
+
+def test_delivery_checks_the_approval_window_ac_req_013_7(steps: dict[str, Any], deliver: dict[str, Any]) -> None:
+    """AC-REQ-013-7: notify gets the preparation time and the window; the report files come from prepare."""
+    named = by_name(deliver)
+    assert list(named) == [
+        "actions/checkout@v4",
+        "astral-sh/setup-uv@v6",
+        "Install",
+        "Download prepared report",
+        "Notify",
+        "Save delivery and step logs",
+        "Upload delivery logs",
+        "Alert on delivery failure",
+    ]
+    (argv,) = commands(named["Notify"]["run"])
+    assert argv == ["notify", "--month", "$MONTH", "--prepared-at", "$PREPARED_AT", "--max-age-hours", "$MAX_AGE_HOURS"]
+    env = named["Notify"]["env"]
+    assert env["PREPARED_AT"] == "${{ needs.prepare.outputs.prepared_at }}"
+    assert env["MAX_AGE_HOURS"] == "${{ vars.VARIANCELENS_APPROVAL_MAX_AGE_HOURS || '72' }}"
+    uploaded = steps["Upload outputs and logs"]["with"]["name"]
+    downloaded = named["Download prepared report"]["with"]["name"]
+    assert downloaded == uploaded.replace("steps.plan.outputs.mode", "needs.prepare.outputs.mode")
+    mark = steps["Mark report prepared"]["run"]
+    assert "date -u +%Y-%m-%dT%H:%M:%SZ" in mark and "$GITHUB_OUTPUT" in mark
+    # Cache keys are immutable: prepare already saved under the run id, so delivery saves under its own key,
+    # which the next run's restore prefix still finds.
+    save = named["Save delivery and step logs"]
+    assert save["with"]["key"] == "variancelens-logs-${{ github.run_id }}-deliver"
+    assert save["with"]["key"].startswith(steps["Restore delivery and step logs"]["with"]["restore-keys"])
+    assert named["Alert on delivery failure"]["if"] == "failure()"
