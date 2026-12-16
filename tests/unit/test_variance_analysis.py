@@ -325,8 +325,9 @@ def test_facts_carry_no_identifiers(sample_wh: DuckDBWarehouse) -> None:
 
 def test_committed_thresholds_file_loads() -> None:
     th = load_thresholds()
-    assert th.version == "2"
+    assert th.version == "3"
     assert (th.over_pct, th.over_amount) == (Decimal("10.0"), Decimal("100"))
+    assert (th.forecast_run_rate_days, th.forecast_trailing_months) == (7, 3)
 
 
 def test_shift_month() -> None:

@@ -7,7 +7,7 @@
     "cost_metric": "EffectiveCost",
     "currency": "USD",
     "rules_version": "4",
-    "thresholds_version": "2",
+    "thresholds_version": "3",
     "coverage": {
       "first_charge_date": "2026-08-01",
       "last_charge_date": "2026-08-31",

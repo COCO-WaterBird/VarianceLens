@@ -9,7 +9,7 @@
 # a month across five departments), so the amounts are lower than in
 # config/thresholds.yaml, which the older finops_reporter package uses for its
 # larger synthetic demo. Bump `version` on every change.
-version: 2
+version: 3
 
 budget_variance:
   over_budget:            # actual above budget (unfavourable)
@@ -40,6 +40,15 @@ daily_anomaly:
   min_baseline_days: 7
   min_z_score: 4.0
   min_amount: 40
+
+# Month-end forecast of a month still in progress (REQ-017). The run rate is
+# the mean daily usage over the last `run_rate_days` days with data (fewer early
+# in the month); the trailing mean averages up to `trailing_months` previous
+# months. A department is flagged as forecast over budget with the
+# budget_variance.over_budget thresholds above.
+forecast:
+  run_rate_days: 7
+  trailing_months: 3
 
 # How many service-level drivers to report per flagged department.
 drivers_per_department: 3

@@ -16,7 +16,7 @@ from variancelens.config import SAMPLE_DIR, SQL_DIR
 from variancelens.transform.allocate import load_rules, template_vars
 from variancelens.transform.models import MODELS
 from variancelens.transform.quality import check_files
-from variancelens.variance.analysis import load_thresholds, spike_condition
+from variancelens.variance.analysis import forecast_context, load_thresholds, spike_condition
 from variancelens.warehouse import BigQueryDialect, optional_column, render_sql
 
 
@@ -38,6 +38,7 @@ def render_bigquery(template: str, focus_columns: list[str]) -> str:
         baseline_days=28,  # mart_daily_anomalies window (config/variance_thresholds.yaml)
         month="2026-11",  # analysis/llm_usage_monthly.sql
         spike_condition=spike_condition(load_thresholds()),  # reporting/rpt_daily_cost.sql
+        **forecast_context(None),  # marts/mart_forecast.sql (reads only the thresholds file)
     )
 
 

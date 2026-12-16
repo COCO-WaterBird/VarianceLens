@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:variancelens:schema:forecast",
+  "title": "Month-end cost forecast (python -m variancelens forecast)",
+  "description": "What `forecast --month` prints (REQ-017): the run-rate forecast of a month in progress per department, in the named cost metric and the billing currency, against the budget, with the mean of the previous months. Every figure comes from mart_forecast. A complete month or one without daily usage has no forecast: forecast.available is false and the sections are empty. No account, resource or line IDs.",
+  "type": "object",
+  "required": [
+    "schema",
+    "schema_version",
+    "report",
+    "report_month",
+    "cost_metric",
+    "currency",
+    "data_source",
+    "thresholds_version",
+    "forecast",
+    "method",
+    "calendar",
+    "total",
+    "departments",
+    "unallocated",
+    "flagged"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "forecast" },
+    "schema_version": { "const": "1.0" },
+    "report": { "const": "forecast" },
+    "report_month": { "$ref": "urn:variancelens:schema:common#/$defs/month" },
+    "cost_metric": { "$ref": "urn:variancelens:schema:common#/$defs/cost_metric" },
+    "currency": { "$ref": "urn:variancelens:schema:common#/$defs/currency" },
+    "data_source": { "$ref": "urn:variancelens:schema:common#/$defs/data_source" },
+    "thresholds_version": { "type": "string" },
+    "forecast": { "$ref": "urn:variancelens:schema:common#/$defs/availability" },
+    "method": { "type": ["string", "null"], "description": "How the forecast was made; null when there is none." },
+    "calendar": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/calendar" }] },
+    "total": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/total" }] },
+    "departments": {
+      "type": "array",
+      "items": {
+        "allOf": [{ "$ref": "#/$defs/numbers" }],
+        "type": "object",
+        "required": ["department", "forecast_over_budget"],
+        "properties": {
+          "department": { "type": "string" },
+          "forecast_over_budget": {
+            "type": "boolean",
+            "description": "Forecast above budget by both budget_variance.over_budget thresholds."
+          }
+        },
+        "unevaluatedProperties": false
+      }
+    },
+    "unallocated": {
+      "anyOf": [
+        { "type": "null" },
+        { "allOf": [{ "$ref": "#/$defs/numbers" }], "type": "object", "unevaluatedProperties": false }
+      ]
+    },
+    "flagged": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "calendar": {
+      "type": "object",
+      "required": ["as_of_date", "days_in_month", "days_elapsed", "remaining_days", "run_rate_days"],
+      "additionalProperties": false,
+      "properties": {
+        "as_of_date": { "$ref": "urn:variancelens:schema:common#/$defs/date" },
+        "days_in_month": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+        "days_elapsed": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+        "remaining_days": { "$ref": "urn:variancelens:schema:common#/$defs/count" },
+        "run_rate_days": { "$ref": "urn:variancelens:schema:common#/$defs/count" }
+      }
+    },
+    "total": {
+      "type": "object",
+      "required": [
+        "cost_to_date",
+        "forecast_cost",
+        "budget",
+        "budgeted_forecast_cost",
+        "forecast_variance_amount",
+        "forecast_variance_pct"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cost_to_date": { "$ref": "urn:variancelens:schema:common#/$defs/money" },
+        "forecast_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money" },
+        "budget": { "$ref": "urn:variancelens:schema:common#/$defs/money_or_null" },
+        "budgeted_forecast_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money_or_null" },
+        "forecast_variance_amount": { "$ref": "urn:variancelens:schema:common#/$defs/money_or_null" },
+        "forecast_variance_pct": { "$ref": "urn:variancelens:schema:common#/$defs/pct_or_null" }
+      }
+    },
+    "numbers": {
+      "type": "object",
+      "required": [
+        "cost_to_date",
+        "daily_run_rate",
+        "projected_direct_cost",
+        "projected_shared_cost",
+        "forecast_cost",
+        "budget",
+        "forecast_variance_amount",
+        "forecast_variance_pct",
+        "trailing_mean_cost",
+        "trailing_months"
+      ],
+      "properties": {
+        "cost_to_date": { "$ref": "urn:variancelens:schema:common#/$defs/money" },
+        "daily_run_rate": { "$ref": "urn:variancelens:schema:common#/$defs/money" },
+        "projected_direct_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money" },
+        "projected_shared_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money" },
+        "forecast_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money" },
+        "budget": { "$ref": "urn:variancelens:schema:common#/$defs/money_or_null" },
+        "forecast_variance_amount": { "$ref": "urn:variancelens:schema:common#/$defs/money_or_null" },
+        "forecast_variance_pct": { "$ref": "urn:variancelens:schema:common#/$defs/pct_or_null" },
+        "trailing_mean_cost": { "$ref": "urn:variancelens:schema:common#/$defs/money_or_null" },
+        "trailing_months": { "$ref": "urn:variancelens:schema:common#/$defs/count" }
+      }
+    }
+  }
+}

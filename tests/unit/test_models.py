@@ -226,6 +226,7 @@ def table_fingerprint(wh: DuckDBWarehouse) -> dict[str, tuple]:
             "mart_shared_pools": "pool_cost",
             "mart_daily_anomalies": "cost",
             "mart_ai_spend": "cost",
+            "mart_forecast": "cost_to_date",
             "rpt_department_month": "total_cost",
             "rpt_service_month": "cost",
             "rpt_daily_cost": "cost",

@@ -437,7 +437,7 @@ outputs or error messages; they show as `[redacted]`. So do API keys and other v
 Every step can be rerun on its own, and a rerun is safe (REQ-016):
 
 * `make rebuild` replaces every table.
-* `variance`, `showback` and `ai-spend` only read tables.
+* `variance`, `showback`, `ai-spend` and `forecast` only read tables.
 * `report` and `showback` replace their files whole: a failed write
   leaves the previous files unchanged.
 * `notify` never resends a channel that already received the same report.
@@ -449,7 +449,7 @@ ERROR variancelens.pipeline: report for 2026-11 failed: 14 warehouse table(s) mi
 ERROR variancelens.report.notify: ALERT VarianceLens alert: 2026-11 report failed | LookupError: 14 warehouse table(s) missing in dataset variancelens: raw_focus_billing, raw_gcp_billing_export, raw_budget and 11 more. Run `make rebuild` first if tables are missing (docs/runbook.md section 1).
 ```
 
-`variance`, `showback` and `ai-spend` print the same first line with their own
+`variance`, `showback`, `ai-spend` and `forecast` print the same first line with their own
 name. No output file is written. Before REQ-016 the same condition ran every
 check, logged 13 "check could not run" errors and exited 2, as if the data
 were bad.
@@ -590,6 +590,29 @@ The old `monthly_report.yml` (`finops_reporter`) has no schedule since
 2026-12-14. It ran daily and failed at sign-in, and with WIF set up it would
 have reported the same month a second time. Run it only by hand
 (`gh workflow run monthly_report.yml`).
+
+## 17. `variancelens`: month-end forecast
+
+`uv run python -m variancelens forecast --month 2026-12 [--metric EffectiveCost]`
+runs the checks on the tables `make rebuild` built and prints the month-end
+forecast of a month still in progress from `mart_forecast`. Per department
+it gives the cost to date, the projection of its daily usage at the run rate
+of the last 7 days, its share of each shared pool's projection, the forecast
+against the budget, and the mean of up to 3 previous months. Settings:
+`forecast` in `config/variance_thresholds.yaml`. The over-budget flag uses
+the `budget_variance.over_budget` thresholds. No model is called and no file
+is written; rerunning is safe. It is a baseline, not a prediction: no
+seasonality and no confidence range.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| exit 2, a `[FAIL]` check in the log | a blocking check failed | section 2, then `make rebuild` |
+| exit 2, `reported total ... != staged total ...; no forecast is reported` | the month's department total differs from `stg_billing` by 0.01 or more | compare the layers in `mart_reconciliation`; never report the figures |
+| exit 1, `no billing lines for <month>` | month not in the data | pick a month the data covers, or rebuild |
+| `forecast.available: false`, `<month> is complete` | the charges already cover the billing period: the actuals are final | not an error; use `variance` (section 9). The committed sample has only complete months |
+| `forecast.available: false`, `no daily usage line` | the month has only fees, purchases, credits or corrections so far | not an error; there is no run rate to project |
+| a department's forecast looks too high or too low | the last 7 days were unusual (a spike, an outage), or a one-off charge landed as daily usage | compare `daily_run_rate` with `trailing_mean_cost`, and look at the days in `rpt_daily_cost` |
+| department forecasts differ from `total.forecast_cost` by a few cents | each department figure is rounded on its own | not an error; the total is the month's figure |
 
 ## Escalation
 
