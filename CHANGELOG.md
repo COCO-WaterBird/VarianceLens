@@ -2,6 +2,14 @@
 
 One line per change or fix. Newest first.
 
+## 2026-12-16
+
+- ENG-03 (NFR-001, NFR-002): a demo container, built and run only in CI.
+  - `Dockerfile` (`python:3.11-slim-bookworm`, uv 0.8.23, locked install without dev tools, non-root) runs the `make demo` commands: rebuild from `data/sample/` into a throwaway DuckDB file, the 2026-11 report with the offline model, showback.
+  - `docker-compose.yml` runs it with `outputs/` and `runs/` mounted and no env file; `.dockerignore` keeps `.env`, agent notes, git metadata, outputs, raw data and DuckDB files out of the build.
+  - New CI job `container` builds the image, runs the demo and checks the exported image with `scripts/check_container_image.py` (no environment, key or credentials file, no local state, no secret in any file or in the image environment).
+  - Acceptance criteria AC-NFR-001-4 and AC-NFR-002-7 written [NFR-001].
+
 ## 2026-12-15
 
 - REQ-013 (G-19): optional approval gate before the scheduled report is sent.

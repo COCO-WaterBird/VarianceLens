@@ -191,6 +191,18 @@ not change.
 * **AC-NFR-001-2** Every AC of a Done REQ is cited by at least one test.
 * **AC-NFR-001-3** `make lint` (ruff) passes on `src/variancelens` and
   `tests/unit`.
+* **AC-NFR-001-4** (ENG-03, written 2026-12-16) The `Dockerfile` and
+  `docker-compose.yml` run the demo with no `.env` and no credentials.
+  * `docker compose run --rm variancelens` rebuilds every table from
+    `data/sample/` into a throwaway DuckDB file, then writes the 2026-11
+    report (offline model, verified commentary) and showback to the
+    mounted `outputs/`, and exits 0. Its commands are the `make demo`
+    commands.
+  * The image is `python:3.11-slim-bookworm` with a pinned uv, installs
+    from `uv.lock` without the dev group, copies named folders only, and
+    runs as a non-root user.
+  * The image is built and run only in CI (`container` job of `ci.yml`);
+    local work and `make test` never need Docker.
 
 ### NFR-002 Access Control & Security
 
@@ -226,6 +238,15 @@ Redaction of secrets from logs and alerts (G-18, written 2026-12-15):
   `GEMINI_API_KEY` in the environment and an error that quotes it, these
   hold none of it: the alert log line, the Slack alert text, the GitHub
   Actions annotation and the step record.
+* **AC-NFR-002-7** (ENG-03) The image holds no secret or local state.
+  * `.dockerignore` leaves out `.env` (except `.env.example`), `.agent/`,
+    `.ai/`, `.git/`, `outputs/`, `runs/`, `data/raw/` and `*.duckdb`.
+  * `scripts/check_container_image.py`, run in CI on the exported image,
+    fails on an environment file, a key or credentials file, agent notes,
+    git metadata, a DuckDB file or a generated output under `/app`; on a
+    project file containing a webhook URL, an API key or a private key;
+    and on a secret-named variable in the image environment. A finding
+    names the file and never prints any part of the secret.
 
 ### NFR-003 Responsible AI
 

@@ -692,6 +692,37 @@ one day of usage, and the billing month is the usage month.
 | a service is in category `Other` | it is not listed under `service_categories` | add it there if a rule or the AI spend analysis needs its category |
 | `status` warns `raw_cloudability_costs: charges for <month> cover ... only` | the export does not cover the whole month | not an error if the export is month to date; export the whole month for the close |
 
+## 19. `variancelens`: the demo container
+
+The `Dockerfile` (ENG-03) packages the demo:
+
+1. Rebuild every table from `data/sample/` into a throwaway DuckDB file in
+   `/tmp`.
+2. Write the 2026-11 report with the offline model.
+3. Write the showback.
+
+It holds no `.env` and no credentials, so BigQuery, real models and
+delivery stay outside it. CI builds and runs it in the `container` job of
+`ci.yml`, then checks the exported image with
+`scripts/check_container_image.py`. Nothing else needs Docker. To run it
+locally:
+
+```bash
+mkdir -p outputs runs
+VARIANCELENS_UID="$(id -u)" VARIANCELENS_GID="$(id -g)" docker compose run --rm variancelens
+```
+
+The report and showback land in `outputs/variancelens/`. The UID and GID
+make the files yours. Without them the container writes as user 10001.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `PermissionError: ... /app/outputs/variancelens` | the mounted folder belongs to another user (Linux), or Docker created it as root | create `outputs/` and `runs/` first and pass `VARIANCELENS_UID` / `VARIANCELENS_GID` as above |
+| build fails at `uv sync --locked`: lockfile needs to be updated | `pyproject.toml` changed without `uv lock` | run `uv lock`, commit `uv.lock` |
+| `::error::app/...: environment file` (or key file, or credential-like value) in the image check | a secret or local file reached the build context | remove it from the folder the Dockerfile copies; add its pattern to `.dockerignore`; never weaken the check |
+| `::error::image environment sets X_KEY` | a secret-named `ENV` in the Dockerfile | delete it: secrets are passed at run time, never built in |
+| the container exits 2 | a blocking check failed on `data/sample/` (section 2) | fix the sample (`scripts/make_sample.py`) |
+
 ## Escalation
 
 Data questions -> FinOps data owner. Allocation disputes -> the budget owner

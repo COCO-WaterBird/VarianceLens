@@ -94,6 +94,7 @@ updated with evidence; remaining limitations are written down.
 * Conformance: FinOps Foundation `focus-validator`, in its own virtualenv (`requirements-validator.txt`)
 * Dashboard: Looker Studio on the `variancelens` reporting views `rpt_*` (`docs/looker_studio.md`; the old `finops_mart` sheet is kept there as legacy)
 * Automation: GitHub Actions with Workload Identity Federation to GCP
+* Container: `Dockerfile` and `docker-compose.yml` run the demo on DuckDB with the offline model; built and run only in CI (`container` job, runbook section 19)
 
 Optional dependency groups: `dev` (pytest, sqlglot, jsonschema), `llm` (litellm),
 `bigquery`. Core code must run with only the base dependencies plus `dev`.
@@ -146,6 +147,7 @@ uv run python -m variancelens status --month 2026-11       # variancelens: workf
 uv run python -m variancelens notify --month 2026-11       # variancelens: report notification to Slack / email with an owner per finding; dry run (outbox_<month>.json) when none configured; skips a report already sent (--force-send); --prepared-at TIME --max-age-hours H refuses a late approval (G-19); exit 1 if a channel fails
 make demo                                                  # variancelens: rebuild + report + showback for 2026-11 (LLM_MODEL, offline by default)
 make evals                                                 # variancelens: score LLM_MODEL on every case in evals/cases/ (exit 1 if one fails)
+VARIANCELENS_UID="$(id -u)" VARIANCELENS_GID="$(id -g)" docker compose run --rm variancelens   # optional: the demo in the container (CI builds it; runbook section 19)
 ```
 
 ### Run tests
@@ -229,7 +231,8 @@ BigQuery SQL with sqlglot.
 * `prompts/` - versioned LLM prompts (front matter with `version`); `variance_summary.md` for `finops_reporter`, `variancelens_commentary.md` for `variancelens`
 * `schemas/variancelens/` - JSON Schema (Draft 2020-12) for every JSON document `variancelens` writes or prints, plus `common.schema.json`; versions read by `src/variancelens/schemas.py`
 * `evals/cases/` - commentary evaluation cases (SQL facts from the sample, written by `scripts/make_eval_cases.py`); `evals/README.md`
-* `scripts/` - data download, synthesis, export, validator, failure simulation, GCP setup
+* `scripts/` - data download, synthesis, export, validator, failure simulation, GCP setup, container image check (`check_container_image.py`)
+* `Dockerfile`, `docker-compose.yml`, `.dockerignore` - the demo image (ENG-03); copy named folders only, never `.env`
 * `tests/` - pytest suite
 * `docs/` - architecture, runbook, data dictionary, Looker Studio build sheet, development plan (Chinese)
 * `.github/workflows/` - `ci.yml` (tests, pipeline, focus-validator), `variancelens.yml` (daily status, weekly and month-end reports), `monthly_report.yml` (old pipeline, manual only)
@@ -548,7 +551,11 @@ No linter or formatter is configured. Match the surrounding code.
 
 ## CI Pipeline
 
-`.github/workflows/ci.yml` runs on every push and pull request, in one job:
+`.github/workflows/ci.yml` runs on every push and pull request. Job `unit`:
+uv, ruff and `pytest tests/unit`. Job `container`: `docker compose build`,
+the demo in the container (report written to the mounted `outputs/`), and
+`scripts/check_container_image.py` on the exported image. Job `test`
+(old pipeline):
 
 1. Install `.[dev,llm,bigquery]` on Python 3.11.
 2. Download the FOCUS sample (cached) and synthesize 12 months.
