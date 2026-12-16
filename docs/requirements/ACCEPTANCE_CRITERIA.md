@@ -245,8 +245,10 @@ Redaction of secrets from logs and alerts (G-18, written 2026-12-15):
     fails on an environment file, a key or credentials file, agent notes,
     git metadata, a DuckDB file or a generated output under `/app`; on a
     project file containing a webhook URL, an API key or a private key;
-    and on a secret-named variable in the image environment. A finding
-    names the file and never prints any part of the secret.
+    and on a secret-named variable in the image environment (except
+    `GPG_KEY`, set by the official python image to the public fingerprint
+    of the Python release key). A finding names the file and never prints
+    any part of the secret.
 
 ### NFR-003 Responsible AI
 

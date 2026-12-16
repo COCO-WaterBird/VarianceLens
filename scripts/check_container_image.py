@@ -26,6 +26,9 @@ from pathlib import PurePosixPath
 APP = PurePosixPath("app")
 # Same suffixes as variancelens.redaction.SECRET_NAME_SUFFIXES (a unit test keeps them equal).
 SECRET_NAME_SUFFIXES = ("_KEY", "_TOKEN", "_SECRET", "PASSWORD", "_WEBHOOK_URL")
+# Set by the official python base image, not by us: GPG_KEY is the fingerprint of the Python release
+# manager's public key, used to verify the source build (public, not a secret). Nothing else is allowed.
+PUBLIC_BASE_IMAGE_VARIABLES = {"GPG_KEY"}
 FORBIDDEN_DIRS = {".agent", ".ai", ".claude", ".git", ".github"}
 FORBIDDEN_SUFFIXES = {".duckdb", ".pem", ".p12", ".key", ".docx"}
 FORBIDDEN_NAME = re.compile(r"(?i)^(.*-key\.json|.*credentials.*\.json|service[-_]account.*\.json)$")
@@ -75,7 +78,7 @@ def env_problems(env: Iterable[str]) -> list[str]:
     problems = []
     for entry in env:
         key = entry.split("=", 1)[0]
-        if key.upper().endswith(SECRET_NAME_SUFFIXES):
+        if key.upper().endswith(SECRET_NAME_SUFFIXES) and key not in PUBLIC_BASE_IMAGE_VARIABLES:
             problems.append(f"image environment sets {key}")
     return problems
 

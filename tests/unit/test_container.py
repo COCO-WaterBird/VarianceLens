@@ -222,3 +222,14 @@ def test_image_check_refuses_secret_variables_ac_nfr_002_7(check: ModuleType, tm
     assert "LLM_MODEL" not in out
     assert check.SECRET_NAME_SUFFIXES == redaction.SECRET_NAME_SUFFIXES
     assert check.env_problems(f"{k}=v" for k in image_env()) == []
+
+
+def test_only_the_base_images_public_gpg_key_is_allowed_ac_nfr_002_7(check: ModuleType) -> None:
+    """AC-NFR-002-7: the python image sets GPG_KEY (a public key fingerprint, CI run on PR #28); nothing else passes."""
+    assert check.PUBLIC_BASE_IMAGE_VARIABLES == {"GPG_KEY"}
+    assert check.env_problems(["GPG_KEY=A035C8C19219BA821ECEA86B64E628F8D684696D", "PYTHON_VERSION=3.11.14"]) == []
+    assert check.env_problems(["gpg_key=x", "MY_GPG_KEY=x"]) == [
+        "image environment sets gpg_key",
+        "image environment sets MY_GPG_KEY",
+    ]
+    assert "GPG_KEY" not in image_env()  # our Dockerfile never sets it itself
