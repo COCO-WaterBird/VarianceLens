@@ -4,6 +4,11 @@ One line per change or fix. Newest first.
 
 ## 2026-12-15
 
+- NFR-002 (G-18): secrets are redacted from everything `variancelens` logs.
+  - The new `variancelens.redaction` replaces with `[redacted]`: the settings' webhook URLs and SMTP password; the values of environment and `.env` variables named `*_KEY`, `*_TOKEN`, `*_SECRET`, `*PASSWORD` or `*_WEBHOOK_URL`; and credential-like text (Slack webhooks, `user:password@` in URLs, Bearer tokens, `api_key=` pairs, `sk-` / `AIza` / `xox?-` / `gh?_` keys).
+  - The CLI installs it before anything logs, as a log-record factory. Every record is redacted, from any library and including tracebacks, before the console, the step record or a test capture sees it; an uncaught traceback is printed redacted.
+  - Fix: an API key quoted in an error, such as LiteLLM's, could reach the logs, alerts and step records, because only the notification settings were redacted. `notify.redact` is now this shared function.
+  - Acceptance criteria AC-NFR-002-4..6 written [NFR-002].
 - REQ-007 (G-09): several shared pools and sharing modes in `variancelens`. `shared_costs.pools` lists pools, each spread `proportional_to_direct` or `even`; the `pool` / `method` shorthand still means one pool, and the committed `config/allocation_rules.yaml` is unchanged, so every sample figure is unchanged.
   - Only departments with positive direct cost receive shared cost; previously a department with net credits would have received a negative share.
   - New mart `mart_shared_pools` gives each pool's cost, receivers and allocation base per month and metric.

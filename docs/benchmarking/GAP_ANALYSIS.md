@@ -462,7 +462,7 @@ recommendation below; only designs and specification rules are used.
 | Complexity | S |
 | Dependencies | none |
 | Priority | P1 |
-| Acceptance criteria | AC-NFR-002 (extend in M2) |
+| Acceptance criteria | AC-NFR-002-4..6 (built 2026-12-15: `variancelens.redaction`, log-record factory and excepthook installed by the CLI) |
 | Required tests | logged exception with a fake webhook URL is redacted |
 | Licence | design only |
 | BigQuery sandbox | not involved |

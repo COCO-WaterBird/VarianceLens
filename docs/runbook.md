@@ -413,7 +413,7 @@ crash never leaves half a file.
 
 These variables have the same names as for `finops_reporter`, so one `.env`
 configures both. Webhook URLs and the SMTP password never appear in logs,
-outputs or error messages; they show as `[redacted]`.
+outputs or error messages; they show as `[redacted]`. So do API keys and other variables named `*_KEY`, `*_TOKEN`, `*_SECRET`, `*PASSWORD` or `*_WEBHOOK_URL` (NFR-002, `variancelens.redaction`). A value is matched only from 6 characters, so check that a real secret is not shorter. If a log line shows `[redacted]` where you expected an ordinary value, that value equals a secret-named variable: rename the variable or change the value.
 
 | Symptom | Cause | Fix |
 |---|---|---|
