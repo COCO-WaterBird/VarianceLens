@@ -191,14 +191,14 @@ They are `CREATE OR REPLACE VIEW` statements, last in `MODELS`, rebuilt by
 
 JSON contracts (REQ-020): every document below, and the stdout of `rebuild`,
 `variance` and `evals`, starts with `schema` (its name) and `schema_version`
-(`MAJOR.MINOR`: `1.0`, except `notify_summary`, `showback`, `step_record` and `workflow_status` `1.1`). Each is described by a JSON Schema (Draft
+(`MAJOR.MINOR`: `1.0`, except `notify_summary`, `report`, `showback`, `step_record` and `workflow_status` `1.1`). Each is described by a JSON Schema (Draft
 2020-12) in `schemas/variancelens/<schema>.schema.json`; shared definitions
 (money, percentages, months, findings, facts) are in `common.schema.json`.
 
 | Schema | Produced by |
 |---|---|
 | `variance_facts` | `variance` stdout |
-| `report` | `report_<month>.json` |
+| `report` | `report_<month>.json`. 1.1 (ING-04) adds the optional `focus_version` |
 | `run` | `run_<id>.json` and `report` stdout |
 | `showback` | `showback_<month>.json` |
 | `ai_spend` | `ai-spend` stdout |
@@ -232,8 +232,8 @@ file's version and SHA-256, so an unversioned change fails CI.
 
 | File | One per | Fields |
 |---|---|---|
-| `outputs/variancelens/report_<month>.md` | report | totals, findings with SQL drivers, departments, corrections, unavailable analyses; with a verified commentary also the summary, explanations, actions and the hypotheses under their own heading |
-| `outputs/variancelens/report_<month>.json` | report | `run_id`, `status` (`verified` or `fallback`), `model`, `prompt` (name, version), `verification` (numbers checked and matched, problems), `facts` (what the model saw: findings numbered `F1`..., `data_source`), `commentary` (`null` unless verified) |
+| `outputs/variancelens/report_<month>.md` | report | header with cost metric, config versions and the FOCUS version of the input (declared, exact from the columns, or a range; ADR 0001); totals, findings with SQL drivers, departments, corrections, unavailable analyses; with a verified commentary also the summary, explanations, actions and the hypotheses under their own heading |
+| `outputs/variancelens/report_<month>.json` | report | `run_id`, `status` (`verified` or `fallback`), `model`, `prompt` (name, version), `verification` (numbers checked and matched, problems), `focus_version` (from `raw_load_manifest`: `version`, null for a range, `minimum`, `maximum`, `source` `metadata` or `columns`; `null` without a FOCUS file; not sent to the model), `facts` (what the model saw: findings numbered `F1`..., `data_source`), `commentary` (`null` unless verified) |
 | `outputs/variancelens/showback_<month>.md` | showback | per cost metric (EffectiveCost, then BilledCost, never added): department table (lines, direct, shared, total, share of month; Unallocated and every unspread pool on their own rows; total row), each shared pool with its method and services, and what each department received from each pool and service. No AI text |
 | `outputs/variancelens/showback_<month>.json` | showback | `report` (`showback`), `report_month`, `currency`, `rules_version`, `data_source` (`name`, `synthetic`), `metrics[]` of `cost_metric`, `metric_meaning`, `totals` (`direct_cost`, `shared_cost`, `total_cost`, `lines`: every allocated line of the month, the pool's included), `departments[]` (`department`, `lines`, `direct_cost`, `shared_cost`, `total_cost`, `share_pct`), `unallocated`, `unspread_shared_pool` (same shape or `null`: the first unspread pool), `unspread_shared_pools[]` (every one, schema 1.1), `shared_pool_services[]` (`pool`, `method`, `provider`, `service`, `lines`, `cost`), `shared_breakdown[]` (`department`, `pool`, `provider`, `service`, `amount`); `pool` and `method` since schema 1.1 (G-09). Money as `"123.45"`, percent as `"12.3"`; no run id or timestamp, so a rerun on the same data is byte-identical |
 | `ai-spend` output (stdout, JSON; not written to a file) | command run | `report` (`ai_spend`), `report_month`, `cost_metric`, `currency`, `data_source`; `cloud_ai`: `available`, `reason`, `lines`, `total_cost`, `share_of_month_pct` (of the month's total in the same metric), `prior_month`, `prior_month_cost`, `change_amount` (both `null` when the prior month has no billing data; see `month_over_month`), `services[]` (`provider`, `service`, `lines`, `cost`, `prior_cost`, `change_amount`, `change_pct`, `tokens` {`available`, `reason`, `token_quantity`, `cost_per_million_tokens`}: only when every line of the service is in tokens), `departments[]` (`department`, `lines`, `cost`); `own_llm_usage`: `available`, `reason`, `note` (estimated, not billed), `calls`, `total_tokens`, `cost_usd` (6 decimals), `models[]` (`model`, `prompt_name`, `prompt_version`, `calls`, `ok_calls`, `error_calls`, `refused_calls`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `cost_usd`). The two parts are never added together; no IDs |

@@ -929,6 +929,13 @@ Format: **Given** a state, **when** an action, **then** an observable result.
   `data_source.focus_version` and the report header all show the detected
   version.
 * Check: same file.
+* Revised 2026-12-17 for `variancelens` (ADR 0001): `raw_load_manifest`
+  records the version or its range; the report JSON carries it as top-level
+  `focus_version` (schema `report` 1.1), not in the facts, because the facts
+  are what the model sees and it has no use for the version; the Markdown
+  header names the version or range and whether it was declared or read from
+  the columns. Check: `tests/unit/test_focus_versions.py` (tests named
+  `..._ing_04`).
 
 **VAR-04 corrections**
 * Given `tiny_wh` with a Correction row of -$400 for department Data in the

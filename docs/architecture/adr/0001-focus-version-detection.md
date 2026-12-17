@@ -61,9 +61,11 @@ was added or removed.
    later until someone reads its changelog and extends the table),
    unreadable metadata, or columns that exclude each other (ProviderName
    next to a 1.4 column).
-4. The version is recorded in `raw_load_manifest` (this change). The facts
-   JSON and report header (ING-04) follow in a separate change, because they
-   change output schemas and the eval cases.
+4. The version is recorded in `raw_load_manifest`. The report JSON carries
+   it as top-level `focus_version` and the Markdown header names it (ING-04,
+   schema `report` 1.1). It stays out of the facts sent to the model: the
+   model has no use for it, and a "1.2" in the commentary would be a number
+   with no figure behind it.
 5. `data/sample/` ships `focus_metadata.json` declaring 1.2; its columns
    allow exactly 1.2 (InvoiceId present; ProviderName present, no 1.3
    Mandatory column), so both paths agree on the sample.

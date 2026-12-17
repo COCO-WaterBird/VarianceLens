@@ -255,3 +255,18 @@ def load_sample(
     return [
         LoadedTable(p.source.table, _display_path(p.path), p.data.num_rows, p.sha256, p.focus_version) for p in prepared
     ]
+
+
+def loaded_focus_version(wh: Warehouse) -> dict[str, str | None] | None:
+    """The FOCUS version the last load recorded for the FOCUS file (ING-04), or ``None`` without one.
+
+    ``version`` is NULL when the columns allowed a range (ADR 0001).
+    """
+    rows = wh.query(
+        "SELECT focus_version, focus_version_min, focus_version_max, focus_version_source "
+        f"FROM {wh.table(MANIFEST_TABLE)} WHERE table_name = 'raw_focus_billing'"
+    )
+    if not rows or rows[0][3] is None:
+        return None
+    version, minimum, maximum, source = rows[0]
+    return {"version": version, "minimum": minimum, "maximum": maximum, "source": source}

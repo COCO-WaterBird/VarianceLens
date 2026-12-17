@@ -4,6 +4,7 @@ One line per change or fix. Newest first.
 
 ## 2026-12-17
 
+- ING-04 (REQ-002): the monthly report shows the FOCUS version of its input: top-level `focus_version` in `report_<month>.json` (schema `report` 1.1, optional field) and a header sentence (declared, from the column names, or a range). Not added to the facts sent to the model, so prompts and eval cases are unchanged; the ING-04 acceptance criterion is revised accordingly.
 - REQ-002 (G-01): the FOCUS version of `focus_billing.csv` is recorded in `raw_load_manifest` (`focus_version`, `focus_version_min`, `focus_version_max`, `focus_version_source`): the `FocusVersion` declared in an optional `focus_metadata.json`, else the range the column names allow; contradictions stop the load. The sample now ships `focus_metadata.json` (1.2). ADR 0001 records the rule and its FOCUS_Spec sources; AC-REQ-002-5..6 written.
 
 ## 2026-12-16

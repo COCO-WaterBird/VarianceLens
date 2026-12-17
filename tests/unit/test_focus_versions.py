@@ -15,10 +15,13 @@ from pathlib import Path
 
 import pytest
 
-from variancelens.config import SAMPLE_DIR
+from variancelens.config import SAMPLE_DIR, Settings
 from variancelens.ingest import focus_version
 from variancelens.ingest.focus_version import column_range, detect
-from variancelens.ingest.load import MANIFEST_TABLE, load_sample
+from variancelens.ingest.load import MANIFEST_TABLE, load_sample, loaded_focus_version
+from variancelens.report.markdown import focus_version_text
+from variancelens.report.monthly import build_report
+from variancelens.transform.models import build_models
 from variancelens.warehouse import DuckDBWarehouse
 
 LOADED_AT = datetime(2026, 12, 1, 6, 30, tzinfo=UTC)
@@ -137,6 +140,7 @@ def test_committed_sample_is_recorded_as_declared_focus_1_2_ac_req_002_6(wh: Duc
 
 def copy_sample(target: Path, *, drop: tuple[str, ...] = (), add: tuple[str, ...] = ()) -> Path:
     """The sample's CSVs (no metadata) with FOCUS columns dropped or added as empty columns."""
+    target.mkdir(parents=True, exist_ok=True)
     for path in SAMPLE_DIR.glob("*.csv"):
         shutil.copy(path, target / path.name)
     focus = target / "focus_billing.csv"
@@ -166,3 +170,56 @@ def test_contradicting_metadata_loads_nothing_ac_req_002_6(wh: DuckDBWarehouse, 
     with pytest.raises(ValueError, match=r"focus_billing.csv: .*declares FOCUS 1.4, but .* allow only 1.2 to 1.2"):
         load_sample(wh, sample, loaded_at=LOADED_AT)
     assert wh.table_names() == []
+
+
+# --------------------------------------------------------------------------- ING-04
+@pytest.mark.parametrize(
+    ("recorded", "sentence"),
+    [
+        (
+            {"version": "1.2", "minimum": "1.2", "maximum": "1.2", "source": "metadata"},
+            "FOCUS version 1.2 (declared in `focus_metadata.json`).",
+        ),
+        (
+            {"version": "1.2", "minimum": "1.2", "maximum": "1.2", "source": "columns"},
+            "FOCUS version 1.2 (from the column names).",
+        ),
+        (
+            {"version": None, "minimum": "1.3", "maximum": "1.5", "source": "columns"},
+            "FOCUS version 1.3 to 1.5 (from the column names; no metadata file declares it).",
+        ),
+        (None, "FOCUS version: not recorded."),
+    ],
+)
+def test_report_header_names_the_version_and_how_it_is_known_ing_04(recorded: dict | None, sentence: str) -> None:
+    """ING-04: the header says the version, or the range, and whether it was declared or read from columns."""
+    assert focus_version_text(recorded) == sentence
+
+
+def test_report_records_the_loaded_version_outside_the_model_facts_ing_04(tmp_path: Path) -> None:
+    """ING-04: report JSON and Markdown header show the manifest's version; the facts sent to the model do not."""
+    wh = DuckDBWarehouse(":memory:")
+    load_sample(wh, loaded_at=LOADED_AT)
+    build_models(wh)
+    run = build_report(wh, "2026-11", Settings(llm_model="offline"), out_dir=tmp_path, runs_dir=tmp_path / "runs")
+    wh.close()
+
+    report = json.loads(Path(run.json_path).read_text(encoding="utf-8"))
+    assert report["focus_version"] == {"version": "1.2", "minimum": "1.2", "maximum": "1.2", "source": "metadata"}
+    assert "focus_version" not in json.dumps(report["facts"])
+    header = Path(run.markdown_path).read_text(encoding="utf-8").split("\n\n")[1]
+    assert "FOCUS version 1.2 (declared in `focus_metadata.json`)." in header
+
+
+def test_report_on_a_file_without_metadata_shows_the_range_ing_04(tmp_path: Path) -> None:
+    """ING-04: a 1.4-shaped file without metadata is reported as FOCUS 1.3 to 1.5."""
+    sample = copy_sample(
+        tmp_path / "in", drop=("ProviderName", "PublisherName"), add=("ServiceProviderName", "HostProviderName")
+    )
+    wh = DuckDBWarehouse(":memory:")
+    load_sample(wh, sample, loaded_at=LOADED_AT)
+    build_models(wh)
+    assert loaded_focus_version(wh) == {"version": None, "minimum": "1.3", "maximum": "1.5", "source": "columns"}
+    run = build_report(wh, "2026-11", Settings(llm_model="offline"), out_dir=tmp_path, runs_dir=tmp_path / "runs")
+    wh.close()
+    assert "FOCUS version 1.3 to 1.5 (from the column names" in Path(run.markdown_path).read_text(encoding="utf-8")
