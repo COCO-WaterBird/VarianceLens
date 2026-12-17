@@ -147,6 +147,7 @@ uv run python -m variancelens status --month 2026-11       # variancelens: workf
 uv run python -m variancelens notify --month 2026-11       # variancelens: report notification to Slack / email with an owner per finding; dry run (outbox_<month>.json) when none configured; skips a report already sent (--force-send); --prepared-at TIME --max-age-hours H refuses a late approval (G-19); exit 1 if a channel fails
 make demo                                                  # variancelens: rebuild + report + showback for 2026-11 (LLM_MODEL, offline by default)
 make evals                                                 # variancelens: score LLM_MODEL on every case in evals/cases/ (exit 1 if one fails)
+make integration                                           # variancelens, manual: rebuild in the BigQuery sandbox and compare every table and output with DuckDB (needs VARIANCELENS_BACKEND=bigquery, GCP_PROJECT_ID, ADC; runbook section 20)
 VARIANCELENS_UID="$(id -u)" VARIANCELENS_GID="$(id -g)" docker compose run --rm variancelens   # optional: the demo in the container (CI builds it; runbook section 19)
 ```
 
@@ -539,7 +540,13 @@ No linter or formatter is configured. Match the surrounding code.
 * Tests never call a real LLM, BigQuery, Slack or SMTP. Use the `offline*` models and DuckDB.
 * Unit tests (`tests/unit/`, and the existing files in `tests/`) need no
   BigQuery, network or API key. Tests that hit BigQuery live in
-  `tests/integration/`, run manually, and are not part of default CI.
+  `tests/integration/`, run manually (`make integration`, which sets
+  `VARIANCELENS_INTEGRATION=1`), and are not part of default CI.
+  `test_bigquery_parity.py` compares every table, view and JSON output with
+  DuckDB (runbook section 20): a new model, view or output gets a
+  comparison there. Do not add a `conftest.py` under `tests/integration/`:
+  the old tests import the root `conftest` by name, and a second one
+  shadows it.
 * Every acceptance criterion has a test that cites its ID (`AC-REQ-009-2`) in
   the test name or docstring.
 * Fixtures in `tests/conftest.py`:
@@ -552,7 +559,7 @@ No linter or formatter is configured. Match the surrounding code.
 ## CI Pipeline
 
 `.github/workflows/ci.yml` runs on every push and pull request. Job `unit`:
-uv, ruff and `pytest tests/unit`. Job `container`: `docker compose build`,
+uv, ruff (also on `tests/integration`, which it does not run) and `pytest tests/unit`. Job `container`: `docker compose build`,
 the demo in the container (report written to the mounted `outputs/`), and
 `scripts/check_container_image.py` on the exported image. Job `test`
 (old pipeline):

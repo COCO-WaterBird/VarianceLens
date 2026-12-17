@@ -27,8 +27,8 @@ jobs:
 
       - name: Lint
         run: |
-          uv run ruff check src/variancelens tests/unit
-          uv run ruff format --check src/variancelens tests/unit
+          uv run ruff check src/variancelens tests/unit tests/integration
+          uv run ruff format --check src/variancelens tests/unit tests/integration
 
       - name: Unit tests
         run: uv run pytest tests/unit -q
