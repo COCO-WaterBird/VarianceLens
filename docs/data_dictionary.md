@@ -19,6 +19,7 @@ provider is labelled Google Cloud because the MVP is GCP first. About 330 KB.
 | `focus_billing.csv` | one billing line | 646 lines, billing periods 2026-08 to 2026-11, FOCUS 1.2 cost-and-usage columns (ProviderName still present, as in 1.2) plus `x_LineId` (line identifier; FOCUS defines none) and `x_RecordType` (which record type the line illustrates) |
 | `budget.csv` | department x month | `department`, `month` (`YYYY-MM`), `budget_usd`; 5 departments x 4 months; 105% of each department's mean monthly cost (FOCUS baseline, its GCP native cost and credits, and its proportional share of the shared pool), rounded up to 10 |
 | `known_anomalies.json` | | injected anomalies (Marketing budget overrun 2026-11, SRE daily spike 2026-11-18) and one non-anomaly (the 2026-10 correction) |
+| `focus_metadata.json` | | FOCUS metadata for `focus_billing.csv`: `DataGenerator` and one `Schema` object with `SchemaId`, `FocusVersion` (`1.2`) and `CreationDate` (fixed values, invented). Optional for other directories: the loader reads only `FocusVersion` (ADR 0001) |
 
 Record types (`x_RecordType`), following `docs/benchmarking/FOCUS_ANALYSIS.md`
 section 6:
@@ -58,7 +59,7 @@ value with more than 9 decimal places is rejected, never rounded.
 | `raw_gcp_billing_export` | `gcp_billing_export.csv`, all columns; `cost`, `cost_at_list`, `credits_amount`, `usage_amount` decimal |
 | `raw_budget` | `budget.csv`; a duplicate department x month is rejected |
 | `raw_cloudability_costs` | optional `cloudability_costs.csv`, a Cloudability-format cost report (REQ-019, **mocked format**: see "Cloudability-format import" below). Columns renamed by `config/cloudability_import.yaml`: `usage_date` (DATE), `vendor`, `account_id`, `account_name`, `service_name`, `region`, `currency` (`default_currency` when the export has no currency column), `unblended_cost`, `amortized_cost` (decimal). Unmapped columns are not loaded. Without the file: an empty table and no manifest row |
-| `raw_load_manifest` | one row per loaded raw table (the Cloudability export only when present): `data_source` (`sample`), `table_name`, `source_file`, `row_count`, `file_sha256`, `loaded_at` (UTC) |
+| `raw_load_manifest` | one row per loaded raw table (the Cloudability export only when present): `data_source` (`sample`), `table_name`, `source_file`, `row_count`, `file_sha256`, `loaded_at` (UTC); for `raw_focus_billing` only (NULL for the other tables): `focus_version` (the FOCUS version, NULL when only a range is known), `focus_version_min`, `focus_version_max` (the range the column names allow) and `focus_version_source` (`metadata`: declared in `focus_metadata.json`; `columns`: read from the column names). A declared version outside the column range, an unknown version, unreadable metadata or columns from versions that exclude each other stop the load (ADR 0001). The committed sample records `1.2` from `metadata` |
 | `raw_llm_usage` | `runs/variancelens/llm_usage.jsonl`, loaded by `variancelens.ingest.llm_usage.load_llm_usage` when `ai-spend` runs (REQ-011), not by `make rebuild`; replaced whole. Every line is checked first (`status` in `ok`, `error`, `refused_budget`; `attempt` and token counts integers >= 0; `called_at` a timestamp with time zone; `cost_usd` decimal); a bad line names its line number. Only run, call, month, model, prompt, status, token, time and cost fields are loaded: no prompt text, output or input hash |
 
 ### Cloudability-format import (REQ-019, mocked format)
@@ -190,14 +191,14 @@ They are `CREATE OR REPLACE VIEW` statements, last in `MODELS`, rebuilt by
 
 JSON contracts (REQ-020): every document below, and the stdout of `rebuild`,
 `variance` and `evals`, starts with `schema` (its name) and `schema_version`
-(`MAJOR.MINOR`: `1.0`, except `notify_summary`, `showback`, `step_record` and `workflow_status` `1.1`). Each is described by a JSON Schema (Draft
+(`MAJOR.MINOR`: `1.0`, except `notify_summary`, `report`, `showback`, `step_record` and `workflow_status` `1.1`). Each is described by a JSON Schema (Draft
 2020-12) in `schemas/variancelens/<schema>.schema.json`; shared definitions
 (money, percentages, months, findings, facts) are in `common.schema.json`.
 
 | Schema | Produced by |
 |---|---|
 | `variance_facts` | `variance` stdout |
-| `report` | `report_<month>.json` |
+| `report` | `report_<month>.json`. 1.1 (ING-04) adds the optional `focus_version` |
 | `run` | `run_<id>.json` and `report` stdout |
 | `showback` | `showback_<month>.json` |
 | `ai_spend` | `ai-spend` stdout |
@@ -231,8 +232,8 @@ file's version and SHA-256, so an unversioned change fails CI.
 
 | File | One per | Fields |
 |---|---|---|
-| `outputs/variancelens/report_<month>.md` | report | totals, findings with SQL drivers, departments, corrections, unavailable analyses; with a verified commentary also the summary, explanations, actions and the hypotheses under their own heading |
-| `outputs/variancelens/report_<month>.json` | report | `run_id`, `status` (`verified` or `fallback`), `model`, `prompt` (name, version), `verification` (numbers checked and matched, problems), `facts` (what the model saw: findings numbered `F1`..., `data_source`), `commentary` (`null` unless verified) |
+| `outputs/variancelens/report_<month>.md` | report | header with cost metric, config versions and the FOCUS version of the input (declared, exact from the columns, or a range; ADR 0001); totals, findings with SQL drivers, departments, corrections, unavailable analyses; with a verified commentary also the summary, explanations, actions and the hypotheses under their own heading |
+| `outputs/variancelens/report_<month>.json` | report | `run_id`, `status` (`verified` or `fallback`), `model`, `prompt` (name, version), `verification` (numbers checked and matched, problems), `focus_version` (from `raw_load_manifest`: `version`, null for a range, `minimum`, `maximum`, `source` `metadata` or `columns`; `null` without a FOCUS file; not sent to the model), `facts` (what the model saw: findings numbered `F1`..., `data_source`), `commentary` (`null` unless verified) |
 | `outputs/variancelens/showback_<month>.md` | showback | per cost metric (EffectiveCost, then BilledCost, never added): department table (lines, direct, shared, total, share of month; Unallocated and every unspread pool on their own rows; total row), each shared pool with its method and services, and what each department received from each pool and service. No AI text |
 | `outputs/variancelens/showback_<month>.json` | showback | `report` (`showback`), `report_month`, `currency`, `rules_version`, `data_source` (`name`, `synthetic`), `metrics[]` of `cost_metric`, `metric_meaning`, `totals` (`direct_cost`, `shared_cost`, `total_cost`, `lines`: every allocated line of the month, the pool's included), `departments[]` (`department`, `lines`, `direct_cost`, `shared_cost`, `total_cost`, `share_pct`), `unallocated`, `unspread_shared_pool` (same shape or `null`: the first unspread pool), `unspread_shared_pools[]` (every one, schema 1.1), `shared_pool_services[]` (`pool`, `method`, `provider`, `service`, `lines`, `cost`), `shared_breakdown[]` (`department`, `pool`, `provider`, `service`, `amount`); `pool` and `method` since schema 1.1 (G-09). Money as `"123.45"`, percent as `"12.3"`; no run id or timestamp, so a rerun on the same data is byte-identical |
 | `ai-spend` output (stdout, JSON; not written to a file) | command run | `report` (`ai_spend`), `report_month`, `cost_metric`, `currency`, `data_source`; `cloud_ai`: `available`, `reason`, `lines`, `total_cost`, `share_of_month_pct` (of the month's total in the same metric), `prior_month`, `prior_month_cost`, `change_amount` (both `null` when the prior month has no billing data; see `month_over_month`), `services[]` (`provider`, `service`, `lines`, `cost`, `prior_cost`, `change_amount`, `change_pct`, `tokens` {`available`, `reason`, `token_quantity`, `cost_per_million_tokens`}: only when every line of the service is in tokens), `departments[]` (`department`, `lines`, `cost`); `own_llm_usage`: `available`, `reason`, `note` (estimated, not billed), `calls`, `total_tokens`, `cost_usd` (6 decimals), `models[]` (`model`, `prompt_name`, `prompt_version`, `calls`, `ok_calls`, `error_calls`, `refused_calls`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `cost_usd`). The two parts are never added together; no IDs |

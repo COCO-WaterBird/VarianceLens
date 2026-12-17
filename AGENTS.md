@@ -428,6 +428,10 @@ These hold for every change. A change that breaks one MUST NOT be merged.
   duplicates because their amounts are equal.
 * Keep raw values unchanged in the raw layer; normalise only in staging and
   report non-conforming values with a check.
+* The FOCUS version of a file is its declared `FocusVersion`
+  (`focus_metadata.json`), else the range its columns allow; never infer an
+  exact version from Conditional columns (ADR 0001). A new FOCUS release
+  updates `variancelens/ingest/focus_version.py` from its column pages.
 
 ### BigQuery sandbox
 
@@ -653,6 +657,7 @@ is needed, ask the user to copy it into the project first.
 ## Reference Files
 
 * `docs/architecture.md` - design, tables, access control, responsible AI controls
+* `docs/architecture/adr/` - architecture decision records (0001: how the FOCUS version of a billing file is determined)
 * `docs/runbook.md` - failure symptoms, causes, fixes, drills
 * `docs/data_dictionary.md` - columns, sources, what is synthetic
 * `docs/development_plan.md` - original plan (Chinese)

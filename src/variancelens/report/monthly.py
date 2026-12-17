@@ -26,6 +26,7 @@ from ..explain.commentary import facts_for_llm, load_prompt, make_offline_writer
 from ..explain.llm import LLMClient, UsageTracker, is_offline
 from ..explain.verify import produce_verified_commentary
 from ..files import write_files_atomic
+from ..ingest.load import loaded_focus_version
 from ..schemas import stamp
 from ..variance.analysis import find_variances
 from ..warehouse import Warehouse
@@ -69,6 +70,9 @@ def build_report(
     model = model or settings.llm_model
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6]
     facts = facts_for_llm(find_variances(wh, month, metric), synthetic=synthetic)
+    # Kept out of the facts: the model has no use for it, and its "1.2" would be a number the commentary
+    # could repeat without a source in the facts (ING-04).
+    focus_version = loaded_focus_version(wh)
     prompt = load_prompt()
     tracker = UsageTracker(
         run_id=run_id,
@@ -101,6 +105,7 @@ def build_report(
             "model": model,
             "prompt": {"name": prompt.name, "version": prompt.version},
             "verification": verification,
+            "focus_version": focus_version,
             "facts": facts,
             "commentary": outcome.commentary,
         },
@@ -109,7 +114,7 @@ def build_report(
     write_files_atomic(
         {
             markdown_path: render_markdown(
-                facts, outcome.commentary, outcome.status, outcome.reason, model, prompt.version
+                facts, outcome.commentary, outcome.status, outcome.reason, model, prompt.version, focus_version
             ),
             json_path: json.dumps(report_json, indent=2) + "\n",
         }

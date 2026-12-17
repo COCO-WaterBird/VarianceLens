@@ -34,6 +34,20 @@ def _escape(text: str) -> str:
     return str(text).replace("|", "\\|").replace("\n", " ")
 
 
+def focus_version_text(focus_version: dict[str, Any] | None) -> str:
+    """One sentence naming the FOCUS version of the input and how it is known (ING-04, ADR 0001)."""
+    if focus_version is None:
+        return "FOCUS version: not recorded."
+    if focus_version["source"] == "metadata":
+        return f"FOCUS version {focus_version['version']} (declared in `focus_metadata.json`)."
+    if focus_version["version"] is not None:
+        return f"FOCUS version {focus_version['version']} (from the column names)."
+    return (
+        f"FOCUS version {focus_version['minimum']} to {focus_version['maximum']} "
+        "(from the column names; no metadata file declares it)."
+    )
+
+
 def render_markdown(
     facts: dict[str, Any],
     commentary: dict[str, Any] | None,
@@ -41,6 +55,7 @@ def render_markdown(
     reason: str | None = None,
     model: str | None = None,
     prompt_version: str | None = None,
+    focus_version: dict[str, Any] | None = None,
 ) -> str:
     metric = facts["cost_metric"]
     currency = facts["currency"]
@@ -52,6 +67,7 @@ def render_markdown(
     ]
     if (facts.get("data_source") or {}).get("synthetic"):
         lines.append("Data: synthetic sample (`data/sample/`), not real billing data.")
+    lines.append(focus_version_text(focus_version))
     lines.append("")
     if status == "verified" and commentary is not None:
         lines += [

@@ -8,7 +8,7 @@
   "additionalProperties": false,
   "properties": {
     "schema": { "const": "report" },
-    "schema_version": { "const": "1.0" },
+    "schema_version": { "const": "1.1" },
     "run_id": { "type": "string" },
     "status": { "enum": ["verified", "fallback"] },
     "model": { "type": "string" },
@@ -22,6 +22,23 @@
       }
     },
     "verification": { "$ref": "urn:variancelens:schema:common#/$defs/verification" },
+    "focus_version": {
+      "description": "1.1: FOCUS version of the loaded FOCUS file, from raw_load_manifest (ING-04, ADR 0001); not part of the facts sent to the model. version is null when the column names allowed only a range. Null when the manifest has no FOCUS file.",
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["version", "minimum", "maximum", "source"],
+          "additionalProperties": false,
+          "properties": {
+            "version": { "type": ["string", "null"] },
+            "minimum": { "type": "string" },
+            "maximum": { "type": "string" },
+            "source": { "enum": ["metadata", "columns"] }
+          }
+        }
+      ]
+    },
     "facts": { "$ref": "#/$defs/model_facts" },
     "commentary": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/commentary" }] }
   },

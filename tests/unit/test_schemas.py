@@ -39,7 +39,8 @@ NOTIFICATION_VARIABLES = (
 FINGERPRINTS = {
     "common": (None, "17468f20281b4064df4cf231b04190545b11ad03a970d796a5c42756b4d47c3c"),
     "variance_facts": ("1.0", "a800d71d2674d3ef6d042bd3c5e5c4ab22cbec04cd128ebee0eeac235d3bc2da"),
-    "report": ("1.0", "8b6e3186ef0956e37e8e17459e5555527e32ab8dcbf24319d03f594db0cc503b"),
+    # 1.1: optional focus_version (ING-04)
+    "report": ("1.1", "849a4c2e877e7704f75b94d2856fddb0614d2a356f189e853cc8dfadc4408af7"),
     "run": ("1.0", "2fd5f6b3c41cad6d8a49dd54b8b6ccd631861a2ab28f76bb796f95020216485f"),
     "showback": ("1.1", "7f74e62b710fe95ee1d266f91ffb353257175b3adf8d1d82f48f6f19ab41d524"),
     "ai_spend": ("1.0", "183d333a4dfaf58be1afcd4e9ce403b6058f87d1891856f4cfea9fd5dca10e7e"),
