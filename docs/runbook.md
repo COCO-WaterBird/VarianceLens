@@ -261,8 +261,8 @@ metric, check results. Exit codes: 0 ok, 1 error, 2 blocking check failed
 3. Sign in: `gcloud auth application-default login`. No key files: leave
    `GOOGLE_APPLICATION_CREDENTIALS` empty.
 4. `make rebuild`. The dataset is created if missing.
-5. Optional check of AC-REQ-003-4:
-   `VARIANCELENS_INTEGRATION=1 uv run pytest tests/integration -q`.
+5. `make integration`: rebuilds twice (AC-REQ-003-4) and compares every
+   table and output with DuckDB (AC-NFR-001-5, section 20).
 
 Least privilege for a CI identity (Workload Identity Federation): BigQuery
 Job User on the project, BigQuery Data Editor on the `BQ_DATASET` dataset
@@ -724,6 +724,49 @@ make the files yours. Without them the container writes as user 10001.
 | `::error::image environment sets X_KEY` | a secret-named `ENV` in the Dockerfile or the base image | delete it: secrets are passed at run time, never built in. Only `GPG_KEY` (the python image's public key fingerprint) is allowed, in `PUBLIC_BASE_IMAGE_VARIABLES`; add another name there only with the same proof that it is public |
 | exit 1, `DuckDB file /tmp/variancelens.duckdb must not be named like the dataset 'variancelens'` | `VARIANCELENS_DUCKDB_PATH` set to a file named like the dataset (DuckDB then rejects `dataset.table`) | keep the image's `/tmp/demo_warehouse.duckdb`, or any name other than the dataset |
 | the container exits 2 | a blocking check failed on `data/sample/` (section 2) | fix the sample (`scripts/make_sample.py`) |
+
+## 20. `variancelens`: the BigQuery sandbox run (manual integration tests)
+
+Unit tests run every model, check and output on DuckDB only. The same SQL
+is rendered for BigQuery and parsed with sqlglot, but parsing proves no
+numbers. `make integration` runs `tests/integration/` against the sandbox.
+It changes only the tables of `BQ_DATASET`.
+
+1. **Rebuild twice** (`test_rebuild_bigquery.py`, AC-REQ-003-4): the same
+   tables, row counts and totals both times.
+2. **Parity with DuckDB** (`test_bigquery_parity.py`, AC-NFR-001-5): it
+   loads `data/sample/` into BigQuery and into an in-memory DuckDB with the
+   same load time and the same synthetic LLM usage log, then compares:
+   * every raw table, model and `rpt_*` view, value by value (money within
+     0.000001);
+   * the checks;
+   * the variance facts with period over period, showback, forecast,
+     AI spend and source status;
+   * the offline 2026-11 report, which must be verified on BigQuery and
+     identical to DuckDB's (facts, commentary, Markdown).
+
+Before the first run, do steps 1 to 3 of section 8 (project, `.env`,
+`gcloud auth application-default login`). Then:
+
+```bash
+make integration
+```
+
+Each test is named after the table or output it compares, so a failure
+names the model to look at. Record the result in the matrix as evidence
+(date, project kind, `N passed`). Only then can a REQ move to Verified.
+Without `VARIANCELENS_INTEGRATION=1`, the BigQuery tests are skipped;
+`make test` and CI never run them.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `AssertionError: set VARIANCELENS_BACKEND=bigquery` | `.env` or the shell still selects DuckDB | set `VARIANCELENS_BACKEND=bigquery` and `GCP_PROJECT_ID` |
+| `DefaultCredentialsError`, or 403 on the first load | not signed in, or the account lacks the roles in section 8 | `gcloud auth application-default login`; check the roles |
+| `test_table_matches_duckdb[...]` lists `row N column: DuckDB ..., BigQuery ...` | that SQL gives different values in the two engines, e.g. `CONCAT` with NULL (AGENTS.md "Known Pitfalls"), integer division, rounding mode or timestamp truncation | fix the template or the dialect helper so both engines agree; add a unit test for the DuckDB side. Never loosen the tolerance to pass |
+| `... columns` differ | a column name or order differs, e.g. an implicit alias | name every selected column explicitly |
+| `N rows in DuckDB, M in BigQuery` | a join or filter behaves differently (NULL handling, time zone of a `DATE()`) | compare the model's SQL on both engines; dates come from UTC timestamps |
+| a variance, showback or forecast test differs while every table matches | Python reads a type differently (e.g. NUMERIC vs DECIMAL scale) | normalise in the reader, not in the test |
+| `test_every_table_and_view_is_built_in_bigquery` fails | the dataset lacks a model, often after an interrupted rebuild | rerun `make integration` (it rebuilds first) |
 
 ## Escalation
 

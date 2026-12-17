@@ -189,8 +189,8 @@ not change.
 * **AC-NFR-001-1** `make test` passes with no BigQuery credentials, no
   network and no API keys.
 * **AC-NFR-001-2** Every AC of a Done REQ is cited by at least one test.
-* **AC-NFR-001-3** `make lint` (ruff) passes on `src/variancelens` and
-  `tests/unit`.
+* **AC-NFR-001-3** `make lint` (ruff) passes on `src/variancelens`,
+  `tests/unit` and `tests/integration` (the last added 2026-12-16).
 * **AC-NFR-001-4** (ENG-03, written 2026-12-16) The `Dockerfile` and
   `docker-compose.yml` run the demo with no `.env` and no credentials.
   * `docker compose run --rm variancelens` rebuilds every table from
@@ -203,6 +203,22 @@ not change.
     runs as a non-root user.
   * The image is built and run only in CI (`container` job of `ci.yml`);
     local work and `make test` never need Docker.
+* **AC-NFR-001-5** *(integration, manual; written 2026-12-16)* `make
+  integration` checks the BigQuery sandbox against DuckDB on the committed
+  sample.
+  * Both engines load the same data with the same load time and LLM usage
+    log.
+  * Every raw table, model and `rpt_*` view has the same columns, rows and
+    values. Money may differ by at most 0.000001; every other value must be
+    equal.
+  * The checks give the same results, and none blocks.
+  * The variance facts (both metrics, period over period), showback,
+    forecast (every sample month), AI spend and source status are identical.
+  * The offline 2026-11 report built on BigQuery is verified and identical to
+    DuckDB's.
+  * Without `VARIANCELENS_INTEGRATION=1`, these tests are skipped and need
+    no credentials; `make test` and CI never run them. The comparison itself
+    is tested offline.
 
 ### NFR-002 Access Control & Security
 

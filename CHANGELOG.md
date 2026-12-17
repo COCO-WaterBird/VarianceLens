@@ -4,6 +4,7 @@ One line per change or fix. Newest first.
 
 ## 2026-12-16
 
+- NFR-001: manual BigQuery parity tests. `make integration` loads `data/sample/` into the sandbox dataset and an in-memory DuckDB and compares every raw table, model and `rpt_*` view value by value, the checks, the variance, showback, forecast, AI spend and source status JSON, and the offline 2026-11 report (verified, identical); skipped without `VARIANCELENS_INTEGRATION=1`, so `make test` and CI never touch BigQuery. Ruff now also covers `tests/integration`. AC-NFR-001-5 written; runbook section 20.
 - ENG-03 (NFR-001, NFR-002): a demo container, built and run only in CI.
   - `Dockerfile` (`python:3.11-slim-bookworm`, uv 0.8.23, locked install without dev tools, non-root) runs the `make demo` commands: rebuild from `data/sample/` into a throwaway DuckDB file, the 2026-11 report with the offline model, showback.
   - `docker-compose.yml` runs it with `outputs/` and `runs/` mounted and no env file; `.dockerignore` keeps `.env`, agent notes, git metadata, outputs, raw data and DuckDB files out of the build.

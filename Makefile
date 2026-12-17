@@ -1,9 +1,9 @@
 # VarianceLens developer commands. Python is managed with uv.
 # Each recipe line runs one command.
 
-LINT_PATHS = src/variancelens tests/unit
+LINT_PATHS = src/variancelens tests/unit tests/integration
 
-.PHONY: setup lint test rebuild demo evals
+.PHONY: setup lint test integration rebuild demo evals
 
 setup:
 	uv sync
@@ -15,6 +15,11 @@ lint:
 # Everything except tests/integration (those hit BigQuery and run manually).
 test:
 	uv run pytest -q --ignore=tests/integration
+
+# Manual: rebuild the sample in the BigQuery sandbox and compare every table and output with DuckDB.
+# Needs VARIANCELENS_BACKEND=bigquery, GCP_PROJECT_ID and ADC (gcloud auth application-default login); runbook section 20.
+integration:
+	VARIANCELENS_INTEGRATION=1 uv run pytest tests/integration -v
 
 # Rebuild every table from data/sample/ in the configured warehouse (VARIANCELENS_BACKEND, GCP_PROJECT_ID, BQ_DATASET).
 rebuild:
