@@ -75,9 +75,9 @@ jobs:
       EMAIL_FROM: ${{ vars.EMAIL_FROM }}
       EMAIL_TO: ${{ vars.EMAIL_TO }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2 (no major tags since v8)
         with:
           python-version: "3.11"
           enable-cache: true
@@ -87,7 +87,7 @@ jobs:
 
       - name: Authenticate to Google Cloud (Workload Identity Federation)
         if: env.VARIANCELENS_BACKEND == 'bigquery'
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
@@ -96,7 +96,7 @@ jobs:
       # empty, so both are carried from run to run in the Actions cache (saved under a new key each run;
       # the newest is restored). If the cache was evicted, they start empty again: see runbook section 16.
       - name: Restore delivery and step logs
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             runs/variancelens/notifications.jsonl
@@ -179,7 +179,7 @@ jobs:
 
       - name: Save delivery and step logs
         if: always() && hashFiles('runs/variancelens/*.jsonl') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             runs/variancelens/notifications.jsonl
@@ -188,7 +188,7 @@ jobs:
 
       - name: Upload outputs and logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: variancelens-${{ steps.plan.outputs.mode }}-${{ github.run_id }}
           path: |
@@ -237,9 +237,9 @@ jobs:
       EMAIL_FROM: ${{ vars.EMAIL_FROM }}
       EMAIL_TO: ${{ vars.EMAIL_TO }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2 (no major tags since v8)
         with:
           python-version: "3.11"
           enable-cache: true
@@ -249,7 +249,7 @@ jobs:
 
       # The report files and the logs exactly as prepare left them (its artifact keeps the paths).
       - name: Download prepared report
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: variancelens-${{ needs.prepare.outputs.mode }}-${{ github.run_id }}
 
@@ -264,7 +264,7 @@ jobs:
       # A new key: cache keys cannot be overwritten, and prepare saved under the run id already.
       - name: Save delivery and step logs
         if: always() && hashFiles('runs/variancelens/*.jsonl') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             runs/variancelens/notifications.jsonl
@@ -273,7 +273,7 @@ jobs:
 
       - name: Upload delivery logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: variancelens-delivery-${{ github.run_id }}
           path: |

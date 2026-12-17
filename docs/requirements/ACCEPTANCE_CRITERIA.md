@@ -231,6 +231,11 @@ not change.
   * Without `VARIANCELENS_INTEGRATION=1`, these tests are skipped and need
     no credentials; `make test` and CI never run them. The comparison itself
     is tested offline.
+* **AC-NFR-001-6** *(written 2026-12-17)* Every action used by a workflow
+  (`ci.yml`, `variancelens.yml`, `monthly_report.yml`) is a reviewed
+  version that runs on Node 24, listed in one place (`ACTIONS` in
+  `tests/unit/test_workflows.py`); the test fails for an action or version
+  not listed there. An action without major tags is pinned to a commit.
 
 ### NFR-002 Access Control & Security
 

@@ -4,6 +4,7 @@ One line per change or fix. Newest first.
 
 ## 2026-12-17
 
+- NFR-001: every GitHub action moved from Node 20 (deprecated) to a Node 24 version: checkout v7, setup-python v7, cache v6, upload-artifact v7, download-artifact v8, google-github-actions/auth v3, setup-uv v10.4.2 pinned to its commit. `tests/unit/test_workflows.py` lists the reviewed versions (`ACTIONS`) and fails for any other. AC-NFR-001-6 written.
 - ING-04 (REQ-002): the monthly report shows the FOCUS version of its input: top-level `focus_version` in `report_<month>.json` (schema `report` 1.1, optional field) and a header sentence (declared, from the column names, or a range). Not added to the facts sent to the model, so prompts and eval cases are unchanged; the ING-04 acceptance criterion is revised accordingly.
 - REQ-002 (G-01): the FOCUS version of `focus_billing.csv` is recorded in `raw_load_manifest` (`focus_version`, `focus_version_min`, `focus_version_max`, `focus_version_source`): the `FocusVersion` declared in an optional `focus_metadata.json`, else the range the column names allow; contradictions stop the load. The sample now ships `focus_metadata.json` (1.2). ADR 0001 records the rule and its FOCUS_Spec sources; AC-REQ-002-5..6 written.
 

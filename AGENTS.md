@@ -584,6 +584,14 @@ on BigQuery when the repository variable `VARIANCELENS_BACKEND` is `bigquery`,
 else on a throwaway DuckDB file. `monthly_report.yml` (old pipeline) runs only
 by hand. Mirror the CI steps locally when validating a change end to end.
 
+Every action version is reviewed: `ACTIONS` in `tests/unit/test_workflows.py`
+lists the one allowed version of each action (all on Node 24), and the test
+fails for any other. To add or upgrade an action, read its `action.yml`
+(`runs.using`) and the release notes for breaking changes to the inputs we
+use, then update the workflow and `ACTIONS` together. An action that
+publishes no major tags (setup-uv since v8) is pinned to a commit with the
+version in a comment.
+
 ## Known Pitfalls
 
 * BigQuery sandbox tables expire after 60 days. Runs with `--skip-load` then fail with a missing-table error; rerun without it (runbook section 1).
