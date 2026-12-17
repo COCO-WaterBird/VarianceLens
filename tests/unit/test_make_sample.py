@@ -18,7 +18,13 @@ import pytest
 
 from variancelens.config import ROOT, SAMPLE_DIR
 
-SAMPLE_FILES = ["focus_billing.csv", "gcp_billing_export.csv", "budget.csv", "known_anomalies.json"]
+SAMPLE_FILES = [
+    "focus_billing.csv",
+    "gcp_billing_export.csv",
+    "budget.csv",
+    "known_anomalies.json",
+    "focus_metadata.json",
+]
 
 
 def load_generator():

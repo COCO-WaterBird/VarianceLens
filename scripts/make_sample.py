@@ -19,6 +19,10 @@ Files:
 * budget.csv - department x month budget in USD.
 * known_anomalies.json - the injected anomalies, the expected answers for the
   variance and anomaly tests.
+* focus_metadata.json - FOCUS metadata for focus_billing.csv: DataGenerator
+  and one Schema object with the Mandatory SchemaId, FocusVersion (1.2) and
+  CreationDate (FOCUS 1.2 metadata pages). The loader records FocusVersion
+  (ADR 0001); no other field is read.
 
 Usage: uv run python scripts/make_sample.py [--out data/sample]
 """
@@ -44,6 +48,18 @@ BILLING_ACCOUNT_NAME = "Sample Billing Account"
 REGION = ("us-central1", "Iowa")
 CENT = Decimal("0.01")
 ZERO = Decimal("0")
+
+# Fixed values, so the file is byte-identical on every run; invented, not a real provider's metadata.
+FOCUS_METADATA = {
+    "DataGenerator": "VarianceLens synthetic sample",
+    "Schema": [
+        {
+            "SchemaId": "variancelens-sample-focus-1.2",
+            "FocusVersion": "1.2",
+            "CreationDate": "2026-12-01T00:00:00Z",
+        }
+    ],
+}
 
 COLUMNS = [
     "BillingAccountId",
@@ -451,7 +467,7 @@ def write(out_dir: Path) -> list[Path]:
     budget_rows = budgets(budget_base, rows, gcp_rows)
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = [out_dir / "focus_billing.csv", out_dir / "budget.csv", out_dir / "known_anomalies.json",
-             out_dir / "gcp_billing_export.csv"]
+             out_dir / "gcp_billing_export.csv", out_dir / "focus_metadata.json"]
     with paths[0].open("w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, fieldnames=COLUMNS, lineterminator="\n")
         writer.writeheader()
@@ -465,6 +481,7 @@ def write(out_dir: Path) -> list[Path]:
         writer.writeheader()
         writer.writerows(budget_rows)
     paths[2].write_text(json.dumps(anomalies, indent=2) + "\n", encoding="utf-8")
+    paths[4].write_text(json.dumps(FOCUS_METADATA, indent=2) + "\n", encoding="utf-8")
     return paths
 
 

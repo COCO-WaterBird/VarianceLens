@@ -11,7 +11,9 @@ quantities become exact decimals (38 digits, scale 9). A number that does not
 fit that scale is rejected instead of rounded.
 
 ``raw_load_manifest`` records, per raw table, the data source, file, row
-count, SHA-256 of the file and load time.
+count, SHA-256 of the file and load time, and for the FOCUS file its FOCUS
+version (``focus_version``: declared in ``focus_metadata.json`` or read from
+the columns, see ``focus_version``).
 """
 
 from __future__ import annotations
@@ -27,7 +29,8 @@ import pyarrow as pa
 
 from ..config import ROOT, SAMPLE_COMMAND, SAMPLE_DIR
 from ..warehouse import Warehouse
-from . import cloudability
+from . import cloudability, focus_version
+from .focus_version import FocusVersion
 
 DATA_SOURCE = "sample"
 
@@ -60,6 +63,7 @@ class SourceFile:
     decimals: tuple[str, ...] = ()
     required: tuple[str, ...] = ()
     unique_key: tuple[str, ...] = ()
+    focus: bool = False  # a FOCUS cost-and-usage file: its FOCUS version is detected and recorded
 
 
 GCP_REQUIRED = (
@@ -74,7 +78,7 @@ GCP_REQUIRED = (
 )
 
 SOURCES = (
-    SourceFile("raw_focus_billing", "focus_billing.csv", FOCUS_TIMESTAMPS, FOCUS_DECIMALS, FOCUS_REQUIRED),
+    SourceFile("raw_focus_billing", "focus_billing.csv", FOCUS_TIMESTAMPS, FOCUS_DECIMALS, FOCUS_REQUIRED, focus=True),
     SourceFile(
         "raw_gcp_billing_export",
         "gcp_billing_export.csv",
@@ -105,6 +109,7 @@ class LoadedTable:
     source_file: str
     row_count: int
     sha256: str
+    focus_version: FocusVersion | None = None
 
 
 @dataclass(frozen=True)
@@ -113,6 +118,7 @@ class _Prepared:
     path: Path
     data: pa.Table
     sha256: str
+    focus_version: FocusVersion | None = None
 
 
 def _display_path(path: Path) -> str:
@@ -183,13 +189,23 @@ def _prepare(source: SourceFile, sample_dir: Path) -> _Prepared:
         keys = [tuple(row[i] for i in idx) for row in body]
         if len(set(keys)) != len(keys):
             raise ValueError(f"{_display_path(path)} has duplicate {' x '.join(source.unique_key)} rows")
+    version = None
+    if source.focus:
+        metadata = sample_dir / focus_version.METADATA_FILE
+        try:
+            version = focus_version.detect(header, metadata, _display_path(metadata))
+        except ValueError as exc:
+            raise ValueError(f"{_display_path(path)}: {exc}") from None
     columns = list(zip(*body, strict=True))
     data = pa.table({name: _column(list(columns[i]), name, source, path) for i, name in enumerate(header)})
     sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
-    return _Prepared(source, path, data, sha256)
+    return _Prepared(source, path, data, sha256, version)
 
 
 def _manifest(prepared: list[_Prepared], loaded_at: datetime) -> pa.Table:
+    def version_field(name: str) -> pa.Array:
+        return pa.array([getattr(p.focus_version, name, None) for p in prepared], pa.string())
+
     return pa.table(
         {
             "data_source": pa.array([DATA_SOURCE] * len(prepared), pa.string()),
@@ -198,6 +214,11 @@ def _manifest(prepared: list[_Prepared], loaded_at: datetime) -> pa.Table:
             "row_count": pa.array([p.data.num_rows for p in prepared], pa.int64()),
             "file_sha256": pa.array([p.sha256 for p in prepared], pa.string()),
             "loaded_at": pa.array([loaded_at] * len(prepared), TIMESTAMP_TYPE),
+            # FOCUS file only (NULL elsewhere); focus_version is NULL when the columns allow a range.
+            "focus_version": version_field("version"),
+            "focus_version_min": version_field("minimum"),
+            "focus_version_max": version_field("maximum"),
+            "focus_version_source": version_field("source"),
         }
     )
 
@@ -231,4 +252,6 @@ def load_sample(
     if optional is None:
         wh.replace_table(cloudability.TABLE, cloudability.empty_table())
     wh.replace_table(MANIFEST_TABLE, _manifest(prepared, loaded_at))
-    return [LoadedTable(p.source.table, _display_path(p.path), p.data.num_rows, p.sha256) for p in prepared]
+    return [
+        LoadedTable(p.source.table, _display_path(p.path), p.data.num_rows, p.sha256, p.focus_version) for p in prepared
+    ]

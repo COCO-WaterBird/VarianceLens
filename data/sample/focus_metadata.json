@@ -1,0 +1,10 @@
+{
+  "DataGenerator": "VarianceLens synthetic sample",
+  "Schema": [
+    {
+      "SchemaId": "variancelens-sample-focus-1.2",
+      "FocusVersion": "1.2",
+      "CreationDate": "2026-12-01T00:00:00Z"
+    }
+  ]
+}

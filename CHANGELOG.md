@@ -2,6 +2,10 @@
 
 One line per change or fix. Newest first.
 
+## 2026-12-17
+
+- REQ-002 (G-01): the FOCUS version of `focus_billing.csv` is recorded in `raw_load_manifest` (`focus_version`, `focus_version_min`, `focus_version_max`, `focus_version_source`): the `FocusVersion` declared in an optional `focus_metadata.json`, else the range the column names allow; contradictions stop the load. The sample now ships `focus_metadata.json` (1.2). ADR 0001 records the rule and its FOCUS_Spec sources; AC-REQ-002-5..6 written.
+
 ## 2026-12-16
 
 - NFR-001: manual BigQuery parity tests. `make integration` loads `data/sample/` into the sandbox dataset and an in-memory DuckDB and compares every raw table, model and `rpt_*` view value by value, the checks, the variance, showback, forecast, AI spend and source status JSON, and the offline 2026-11 report (verified, identical); skipped without `VARIANCELENS_INTEGRATION=1`, so `make test` and CI never touch BigQuery. Ruff now also covers `tests/integration`. AC-NFR-001-5 written; runbook section 20.

@@ -48,6 +48,18 @@ no BigQuery credentials, network or API key (decision 4).
   EffectiveCost equals the sum of BilledCost over each commitment's covering
   and covered rows; a sample row that breaks one rule makes the named check
   fail.
+* **AC-REQ-002-5** (written 2026-12-17, G-01, ADR 0001) Given a FOCUS file
+  without metadata, when it is loaded, then `raw_load_manifest` records the
+  lowest and highest FOCUS version its column names allow (lowest: the
+  newest version that introduced a column present; highest: 1.3 with
+  ProviderName or PublisherName, 1.2 without either 1.3 Mandatory column,
+  else 1.5) and `focus_version` only when the two are equal; columns from
+  versions that exclude each other stop the load.
+* **AC-REQ-002-6** (written 2026-12-17, G-01, ADR 0001) Given
+  `focus_metadata.json` with one `FocusVersion` in its `Schema` objects, then
+  that version is recorded with source `metadata`; a version outside the
+  column range, an unknown version, several versions or unreadable metadata
+  stop the load and no table is written. The committed sample records 1.2.
 
 ### REQ-003 BigQuery Integration
 
