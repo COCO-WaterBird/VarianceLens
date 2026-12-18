@@ -15,9 +15,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2 (no major tags since v8)
         with:
           python-version: "3.11"
           enable-cache: true
@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The runner's own Docker config made Docker Hub answer 401 "incorrect username or password" to
       # anonymous base-image pulls (PR #28). An empty config pulls as any fresh machine does; only the
@@ -75,7 +75,7 @@ jobs:
 
       - name: Upload the container's report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: container-outputs
           path: |
@@ -88,9 +88,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
@@ -101,7 +101,7 @@ jobs:
       # Only the 115-row Google Cloud extract and the 10,000-row demo template
       # are cached; the 496 MB archive is deleted after its SHA-256 is checked.
       - name: Cache FOCUS sample data
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             data/raw/focus_gcp
@@ -132,7 +132,7 @@ jobs:
 
       - name: Upload report and run logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ci-outputs
           path: |

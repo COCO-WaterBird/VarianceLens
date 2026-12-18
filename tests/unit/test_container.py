@@ -129,7 +129,7 @@ def test_ci_builds_runs_and_checks_the_image_ac_nfr_001_4() -> None:
     job = ci["jobs"]["container"]
     steps = {s.get("name", s.get("uses")): s for s in job["steps"]}
     assert list(steps) == [
-        "actions/checkout@v4",
+        "actions/checkout@v7",
         "Use an empty Docker config (anonymous pulls)",
         "Build the image",
         "Run the demo in the container",

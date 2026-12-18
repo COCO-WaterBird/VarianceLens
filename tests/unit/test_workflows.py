@@ -26,6 +26,23 @@ OLD_WORKFLOW = ROOT / ".github" / "workflows" / "monthly_report.yml"
 COMMAND = re.compile(r"uv run python -m variancelens ([^)>|\n]*)")
 SCHEDULES = {"0 13 * * *": "status", "0 14 * * 1": "weekly", "0 15 3 * *": "close"}
 
+# NFR-001: the reviewed version of every action the workflows use. Each runs on Node 24 (its action.yml says
+# `runs.using: node24`; checked 2026-12-17), since Node 20 actions are deprecated on GitHub-hosted runners.
+# setup-uv publishes no major tags since v8 (immutable releases), so it is pinned to the commit of v10.4.2.
+ACTIONS = {
+    "actions/checkout": "v7",
+    "actions/setup-python": "v7",
+    "actions/cache": "v6",
+    "actions/cache/restore": "v6",
+    "actions/cache/save": "v6",
+    "actions/upload-artifact": "v7",
+    "actions/download-artifact": "v8",
+    "astral-sh/setup-uv": "36300bab3f61b84e19f32b6bd26b7897f3c7e951",
+    "google-github-actions/auth": "v3",
+}
+CHECKOUT = f"actions/checkout@{ACTIONS['actions/checkout']}"
+SETUP_UV = f"astral-sh/setup-uv@{ACTIONS['astral-sh/setup-uv']}"
+
 
 def load(path: Path) -> dict[str, Any]:
     document = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -93,8 +110,8 @@ def test_manual_dispatch_and_one_run_at_a_time_ac_req_014_1(workflow: dict[str, 
 # --------------------------------------------------------------------------- AC-REQ-014-2
 def test_steps_in_order_ac_req_014_2(steps: dict[str, Any]) -> None:
     assert list(steps) == [
-        "actions/checkout@v4",
-        "astral-sh/setup-uv@v6",
+        CHECKOUT,
+        SETUP_UV,
         "Install",
         "Authenticate to Google Cloud (Workload Identity Federation)",
         "Restore delivery and step logs",
@@ -124,7 +141,7 @@ def test_delivery_and_step_logs_carry_over_between_runs_ac_req_014_2(steps: dict
     """AC-REQ-014-2: without the delivery log every weekly run would resend the same report (REQ-013 dedupe)."""
     restore, save = steps["Restore delivery and step logs"], steps["Save delivery and step logs"]
     logs = ["runs/variancelens/notifications.jsonl", "runs/variancelens/steps.jsonl"]
-    assert restore["uses"] == "actions/cache/restore@v4" and save["uses"] == "actions/cache/save@v4"
+    assert restore["uses"] == "actions/cache/restore@v6" and save["uses"] == "actions/cache/save@v6"
     assert restore["with"]["path"].split() == save["with"]["path"].split() == logs
     assert restore["with"]["key"] == save["with"]["key"] == "variancelens-logs-${{ github.run_id }}"
     assert restore["with"]["restore-keys"] == "variancelens-logs-"
@@ -290,8 +307,8 @@ def test_delivery_checks_the_approval_window_ac_req_013_7(steps: dict[str, Any],
     """AC-REQ-013-7: notify gets the preparation time and the window; the report files come from prepare."""
     named = by_name(deliver)
     assert list(named) == [
-        "actions/checkout@v4",
-        "astral-sh/setup-uv@v6",
+        CHECKOUT,
+        SETUP_UV,
         "Install",
         "Download prepared report",
         "Notify",
@@ -315,3 +332,19 @@ def test_delivery_checks_the_approval_window_ac_req_013_7(steps: dict[str, Any],
     assert save["with"]["key"] == "variancelens-logs-${{ github.run_id }}-deliver"
     assert save["with"]["key"].startswith(steps["Restore delivery and step logs"]["with"]["restore-keys"])
     assert named["Alert on delivery failure"]["if"] == "failure()"
+
+
+# --------------------------------------------------------------------------- AC-NFR-001-6
+def test_every_action_is_a_reviewed_node24_version_ac_nfr_001_6() -> None:
+    """AC-NFR-001-6: every `uses:` in every workflow is the reviewed version in ACTIONS, and nothing else."""
+    used = set()
+    for path in sorted(WORKFLOW.parent.glob("*.yml")):
+        for job_name, job in load(path)["jobs"].items():
+            for step in job["steps"]:
+                if "uses" not in step:
+                    continue
+                action, _, ref = step["uses"].partition("@")
+                assert ACTIONS.get(action) == ref, f"{path.name} {job_name}: {step['uses']} is not a reviewed version"
+                used.add(action)
+    assert used == set(ACTIONS)  # no stale entry: every reviewed action is still used
+    assert re.fullmatch(r"[0-9a-f]{40}", ACTIONS["astral-sh/setup-uv"])  # a commit, never a movable tag
